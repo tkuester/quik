@@ -44,7 +44,16 @@ object SendFailureReasons {
     private val NOT_ALLOWED = R.string.send_failure_short_not_allowed
     private val INVALID_MESSAGE = R.string.send_failure_short_invalid_message
 
-    fun reason(isSms: Boolean, errorCode: Int): Reason? = when (isSms) {
+    fun reason(isSms: Boolean, errorCode: Int): Reason? = when {
+        // QUIK's own codes, the same for sms and mms
+        errorCode == Message.ERROR_ATTACHMENT_TOO_LARGE ->
+            Reason(R.string.send_failure_short_too_large, R.string.send_failure_attachment_too_large)
+        errorCode == Message.ERROR_NO_CONFIRMATION ->
+            Reason(R.string.send_failure_short_no_confirmation, R.string.send_failure_no_confirmation)
+        else -> radioReason(isSms, errorCode)
+    }
+
+    private fun radioReason(isSms: Boolean, errorCode: Int): Reason? = when (isSms) {
         true -> when (errorCode) {
             SmsManager.RESULT_ERROR_RADIO_OFF -> Reason(NO_SIGNAL, R.string.send_failure_radio_off)
             SmsManager.RESULT_ERROR_NO_SERVICE -> Reason(NO_SIGNAL, R.string.send_failure_no_service)

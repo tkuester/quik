@@ -39,6 +39,12 @@ open class Message : RealmObject() {
          * small enough. Negative so it can't clash with the radio's result codes
          */
         const val ERROR_ATTACHMENT_TOO_LARGE = -1001
+
+        /**
+         * [errorCode] for a message that was being sent when the app stopped, and that Android
+         * never reported a result for. It may have been sent
+         */
+        const val ERROR_NO_CONFIRMATION = -1002
     }
 
     enum class AttachmentType { TEXT, IMAGE, VIDEO, AUDIO, SLIDESHOW, NOT_LOADED }

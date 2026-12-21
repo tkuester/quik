@@ -80,6 +80,12 @@ interface MessageRepository {
 
     fun markFailed(messageId: Long, resultCode: Int): Boolean
 
+    /**
+     * Ids of messages that are still "sending", but whose last send attempt was before [before].
+     * Delayed messages count from when they were due to be sent
+     */
+    fun getUnconfirmedSendingMessageIds(before: Long): List<Long>
+
     fun markDelivered(messageId: Long)
 
     fun markDeliveryFailed(messageId: Long, resultCode: Int)

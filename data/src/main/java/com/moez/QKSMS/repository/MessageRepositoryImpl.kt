@@ -822,6 +822,30 @@ open class MessageRepositoryImpl @Inject constructor(
     /**
      * Marks the message as sending, in case we need to retry sending it
      */
+    // message id -> time of its last send attempt, see markSending
+    private val sendAttempts by lazy {
+        context.getSharedPreferences("send_attempts", Context.MODE_PRIVATE)
+    }
+
+    override fun getUnconfirmedSendingMessageIds(before: Long): List<Long> =
+        Realm.getDefaultInstance().use { realm ->
+            realm.refresh()
+            realm.where(Message::class.java)
+                .beginGroup()
+                    .equalTo("type", Message.TYPE_SMS)
+                    .`in`("boxId", arrayOf(Sms.MESSAGE_TYPE_OUTBOX, Sms.MESSAGE_TYPE_QUEUED))
+                .endGroup()
+                .or()
+                .beginGroup()
+                    .equalTo("type", Message.TYPE_MMS)
+                    .equalTo("boxId", Mms.MESSAGE_BOX_OUTBOX)
+                .endGroup()
+                .findAll()
+                // a message that hasn't been attempted yet is a delayed one, due at its date
+                .filter { message -> sendAttempts.getLong(message.id.toString(), message.date) < before }
+                .map { message -> message.id }
+        }
+
     override fun markSending(messageId: Long) =
         Realm.getDefaultInstance().use { realm ->
             realm.refresh()
@@ -830,6 +854,10 @@ open class MessageRepositoryImpl @Inject constructor(
                 .equalTo("id", messageId)
                 .findFirst()
                 ?.let { message ->
+                    // the message's date isn't updated when it's resent, so keep the time of this
+                    // attempt, to tell a message that's still being sent from one that's stuck
+                    sendAttempts.edit().putLong(messageId.toString(), now()).apply()
+
                     // Update the message in realm
                     realm.executeTransaction {
                         message.boxId = when (message.isSms()) {
@@ -870,13 +898,18 @@ open class MessageRepositoryImpl @Inject constructor(
                     // checked inside the transaction, which sees the latest state, because the
                     // parts' results are handled concurrently. resending goes through
                     // markSending first, which clears the failed state
+                    // a message we gave up waiting for (ERROR_NO_CONFIRMATION) did go through
+                    // if the radio reports it sent after all, so that may replace the failure
                     var markedSent = false
                     realm.executeTransaction {
-                        if (message.boxId != failedBox) {
+                        if ((message.boxId != failedBox) ||
+                            (message.errorCode == Message.ERROR_NO_CONFIRMATION)) {
                             message.boxId = sentBox
+                            message.errorCode = 0
                             markedSent = true
                         }
                     }
+                    sendAttempts.edit().remove(messageId.toString()).apply()
 
                     if (!markedSent) {
                         Timber.w("message id $messageId already failed, not marking it sent")
@@ -900,6 +933,8 @@ open class MessageRepositoryImpl @Inject constructor(
     override fun markFailed(messageId: Long, resultCode: Int) =
         Realm.getDefaultInstance().use { realm ->
             Timber.v("mark message id $messageId as failed. code $resultCode")
+
+            sendAttempts.edit().remove(messageId.toString()).apply()
 
             realm.refresh()
 

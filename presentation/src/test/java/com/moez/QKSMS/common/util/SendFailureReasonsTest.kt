@@ -20,6 +20,7 @@ package dev.octoshrimpy.quik.common.util
 
 import android.telephony.SmsManager
 import dev.octoshrimpy.quik.R
+import dev.octoshrimpy.quik.model.Message
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
@@ -54,6 +55,16 @@ class SendFailureReasonsTest {
         assertEquals(R.string.send_failure_short_no_data, noData.short)
         assertEquals(noData.short, dataOff.short)
         assertNotEquals(noData.full, dataOff.full)
+    }
+
+    @Test
+    fun quiksOwnCodesMeanTheSameForSmsAndMms() {
+        for (isSms in listOf(true, false)) {
+            assertEquals(R.string.send_failure_short_too_large,
+                SendFailureReasons.reason(isSms, Message.ERROR_ATTACHMENT_TOO_LARGE)?.short)
+            assertEquals(R.string.send_failure_short_no_confirmation,
+                SendFailureReasons.reason(isSms, Message.ERROR_NO_CONFIRMATION)?.short)
+        }
     }
 
     @Test

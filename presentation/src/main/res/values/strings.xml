@@ -173,6 +173,8 @@
     <string name="send_failure_short_sim">SIM unavailable</string>
     <string name="send_failure_short_not_allowed">Not allowed</string>
     <string name="send_failure_short_invalid_message">Invalid message</string>
+    <string name="send_failure_short_too_large">Too large</string>
+    <string name="send_failure_short_no_confirmation">No confirmation</string>
 
     <!-- Why a message failed to send, in full. Shown in message details as "Error: %s" -->
     <string name="send_failure_radio_off">The mobile radio is off. Is airplane mode on?</string>
@@ -193,6 +195,8 @@
     <string name="send_failure_mms_io_error">The connection failed while sending</string>
     <string name="send_failure_mms_configuration">MMS isn\'t set up correctly for this carrier</string>
     <string name="send_failure_sim_unavailable">The SIM for this message isn\'t available</string>
+    <string name="send_failure_attachment_too_large">The attachments couldn\'t be made small enough for the MMS size limit</string>
+    <string name="send_failure_no_confirmation">Android never confirmed whether this message was sent. It may have gone through</string>
     <string name="compose_attach_cd">Add an attachment</string>
     <string name="compose_attach_file_cd">Attach any file</string>
     <string name="compose_gallery_cd">Attach a photo</string>

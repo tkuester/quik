@@ -38,6 +38,7 @@ import dev.octoshrimpy.quik.R
 import dev.octoshrimpy.quik.common.util.FileLoggingTree
 import dev.octoshrimpy.quik.injection.AppComponentManager
 import dev.octoshrimpy.quik.injection.appComponent
+import dev.octoshrimpy.quik.interactor.FailUnconfirmedMessages
 import dev.octoshrimpy.quik.interactor.SpeakThreads
 import dev.octoshrimpy.quik.manager.ReferralManager
 import dev.octoshrimpy.quik.migration.QkMigration
@@ -67,6 +68,8 @@ class QKApplication : Application(), HasActivityInjector, HasBroadcastReceiverIn
     lateinit var dispatchingBroadcastReceiverInjector: DispatchingAndroidInjector<BroadcastReceiver>
     @Inject
     lateinit var dispatchingServiceInjector: DispatchingAndroidInjector<Service>
+    @Inject
+    lateinit var failUnconfirmedMessages: dagger.Lazy<FailUnconfirmedMessages>
     @Inject
     lateinit var fileLoggingTree: FileLoggingTree
     @Inject
@@ -134,6 +137,9 @@ class QKApplication : Application(), HasActivityInjector, HasBroadcastReceiverIn
 
         // register, or re-register, housekeeping work manager
         HousekeepingWorker.register(applicationContext)
+
+        // messages left "sending" when the app was last stopped would otherwise never finish
+        failUnconfirmedMessages.get().execute(Unit)
     }
 
     override fun activityInjector(): AndroidInjector<Activity> {
