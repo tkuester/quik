@@ -45,6 +45,12 @@ open class Message : RealmObject() {
          * never reported a result for. It may have been sent
          */
         const val ERROR_NO_CONFIRMATION = -1002
+
+        /**
+         * [errorCode] for a message that wasn't sent because an attachment couldn't be read, eg.
+         * because the file was deleted. The message is kept without that attachment
+         */
+        const val ERROR_ATTACHMENT_UNREADABLE = -1003
     }
 
     enum class AttachmentType { TEXT, IMAGE, VIDEO, AUDIO, SLIDESHOW, NOT_LOADED }

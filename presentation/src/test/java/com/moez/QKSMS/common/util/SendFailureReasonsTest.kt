@@ -62,6 +62,8 @@ class SendFailureReasonsTest {
         for (isSms in listOf(true, false)) {
             assertEquals(R.string.send_failure_short_too_large,
                 SendFailureReasons.reason(isSms, Message.ERROR_ATTACHMENT_TOO_LARGE)?.short)
+            assertEquals(R.string.send_failure_short_attachment_unreadable,
+                SendFailureReasons.reason(isSms, Message.ERROR_ATTACHMENT_UNREADABLE)?.short)
             assertEquals(R.string.send_failure_short_no_confirmation,
                 SendFailureReasons.reason(isSms, Message.ERROR_NO_CONFIRMATION)?.short)
         }

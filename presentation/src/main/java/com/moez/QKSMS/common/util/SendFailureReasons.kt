@@ -48,6 +48,8 @@ object SendFailureReasons {
         // QUIK's own codes, the same for sms and mms
         errorCode == Message.ERROR_ATTACHMENT_TOO_LARGE ->
             Reason(R.string.send_failure_short_too_large, R.string.send_failure_attachment_too_large)
+        errorCode == Message.ERROR_ATTACHMENT_UNREADABLE ->
+            Reason(R.string.send_failure_short_attachment_unreadable, R.string.send_failure_attachment_unreadable)
         errorCode == Message.ERROR_NO_CONFIRMATION ->
             Reason(R.string.send_failure_short_no_confirmation, R.string.send_failure_no_confirmation)
         else -> radioReason(isSms, errorCode)

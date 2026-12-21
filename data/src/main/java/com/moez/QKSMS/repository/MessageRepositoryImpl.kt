@@ -44,7 +44,6 @@ import dev.octoshrimpy.quik.extensions.insertOrUpdate
 import dev.octoshrimpy.quik.extensions.isImage
 import dev.octoshrimpy.quik.extensions.isVideo
 import dev.octoshrimpy.quik.extensions.map
-import dev.octoshrimpy.quik.extensions.resourceExists
 import dev.octoshrimpy.quik.manager.ActiveConversationManager
 import dev.octoshrimpy.quik.manager.KeyManager
 import dev.octoshrimpy.quik.mapper.CursorToMessage
@@ -455,6 +454,9 @@ open class MessageRepositoryImpl @Inject constructor(
         // set if the images can't be made small enough for the size limit
         var attachmentsTooLarge = false
 
+        // set if an attachment couldn't be read. the message is never sent without it
+        var attachmentsUnreadable = false
+
         if (attachments.isNotEmpty()) {
             Timber.v("has attachments")
             val smsManager = subId.takeIf { it != -1 }
@@ -483,34 +485,44 @@ open class MessageRepositoryImpl @Inject constructor(
             parts += attachments
                 // filter in non-images only
                 .filter { !it.isImage(context) }
-                // filter in only items that exist (user may have deleted the file)
-                .filter { it.uri.resourceExists(context) }
-                .map {
-                    remainingBytes -= it.getResourceBytes(context).size
-                    val part = com.google.android.mms.MMSPart().apply {
-                        MimeType = it.getType(context)
-                        Name = it.getName(context)
-                        Data = it.getResourceBytes(context)
-                    }
+                .mapNotNull {
+                    // empty if the file couldn't be read, eg. because it was deleted
+                    val bytes = it.getResourceBytes(context)
 
                     // release the attachment hold on the image bytes so the GC can reclaim
                     it.releaseResourceBytes()
 
-                    part
+                    if (bytes.isEmpty()) {
+                        Timber.w("Couldn't read attachment ${it.uri}")
+                        attachmentsUnreadable = true
+                        return@mapNotNull null
+                    }
+
+                    remainingBytes -= bytes.size
+                    com.google.android.mms.MMSPart().apply {
+                        MimeType = it.getType(context)
+                        Name = it.getName(context)
+                        Data = bytes
+                    }
                 }
 
             val imageBytesByAttachment = attachments
                 // filter in images only
                 .filter { it.isImage(context) }
-                // filter in only items that exist (user may have deleted the file)
-                .filter { it.uri.resourceExists(context) }
-                .associateWith {
-                    when (it.getType(context) == "image/gif") {
-                        true -> ImageUtils.getScaledGif(context, it.uri, maxWidth, maxHeight)
-                        false -> ImageUtils.getScaledImage(context, it.uri, maxWidth, maxHeight)
+                .mapNotNull {
+                    try {
+                        it to when (it.getType(context) == "image/gif") {
+                            true -> ImageUtils.getScaledGif(context, it.uri, maxWidth, maxHeight)
+                            false -> ImageUtils.getScaledImage(context, it.uri, maxWidth, maxHeight)
+                        }
+                    } catch (e: Exception) {
+                        // eg. the file was deleted, or isn't an image that can be decoded
+                        Timber.w(e, "Couldn't read image attachment ${it.uri}")
+                        attachmentsUnreadable = true
+                        null
                     }
                 }
-                .toMutableMap()
+                .toMap(mutableMapOf())
 
             val imageByteCount = imageBytesByAttachment.values.sumOf { it.size }
             if (imageByteCount > remainingBytes) {
@@ -553,14 +565,20 @@ open class MessageRepositoryImpl @Inject constructor(
                         val newHeight = (newWidth / aspectRatio).toInt()
 
                         attempts++
-                        scaledBytes = when (attachment.getType(context) == "image/gif") {
-                            true -> ImageUtils.getScaledGif(
-                                context, attachment.uri, newWidth, newHeight
-                            )
+                        scaledBytes = try {
+                            when (attachment.getType(context) == "image/gif") {
+                                true -> ImageUtils.getScaledGif(
+                                    context, attachment.uri, newWidth, newHeight
+                                )
 
-                            false -> ImageUtils.getScaledImage(
-                                context, attachment.uri, newWidth, newHeight
-                            )
+                                false -> ImageUtils.getScaledImage(
+                                    context, attachment.uri, newWidth, newHeight
+                                )
+                            }
+                        } catch (e: Exception) {
+                            Timber.w(e, "Couldn't read image attachment ${attachment.uri}")
+                            attachmentsUnreadable = true
+                            return@forEach
                         }
 
                         Timber.d(
@@ -619,6 +637,14 @@ open class MessageRepositoryImpl @Inject constructor(
         }
 
         Timber.v("created message id ${message.id} from uri $messageUri")
+
+        // never send a message without an attachment the user added. keep it as a failed message
+        // (without that attachment) so the user can see what happened, and their text isn't lost
+        if (attachmentsUnreadable) {
+            Timber.w("attachments unreadable, not sending message id ${message.id}")
+            markFailed(message.id, Message.ERROR_ATTACHMENT_UNREADABLE)
+            return listOf(message)
+        }
 
         // the carrier would reject a message over the size limit, so don't send it. keep it as a
         // failed message so the user can see what happened, and their text isn't lost
