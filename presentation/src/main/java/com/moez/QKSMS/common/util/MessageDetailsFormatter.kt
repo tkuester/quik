@@ -71,10 +71,15 @@ class MessageDetailsFormatter @Inject constructor(
                 ?.let(builder::appendLine)
         }
 
+        // a message that failed wasn't sent, so don't call it that
+        val sentLabel = when (message.isFailedMessage()) {
+            true -> R.string.compose_details_attempted
+            false -> R.string.compose_details_sent
+        }
         message.date
             .takeIf { it > 0 && message.isMe() }
             ?.let(dateFormatter::getDetailedTimestamp)
-            ?.let { context.getString(R.string.compose_details_sent, it) }
+            ?.let { context.getString(sentLabel, it) }
             ?.let(builder::appendLine)
 
         message.dateSent

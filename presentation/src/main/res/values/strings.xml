@@ -161,9 +161,11 @@
     <string name="compose_details_received">Received: %s</string>
     <string name="compose_details_delivered">Delivered: %s</string>
     <string name="compose_details_error_code">Error code: %d</string>
+    <!-- When a message that failed to send was attempted -->
+    <string name="compose_details_attempted">Attempted: %s</string>
     <string name="compose_details_error_reason">Error: %s</string>
 
-    <!-- Why a message failed to send, short. Several errors share one. Shown in the message as "Not sent: %s. Tap to try again" -->
+    <!-- Why a message failed to send, short. Several errors share one. Shown in the message as "Not sent: %s." -->
     <string name="send_failure_short_no_signal">No signal</string>
     <string name="send_failure_short_no_data">No mobile data</string>
     <string name="send_failure_short_network">Network error</string>
@@ -221,7 +223,7 @@
     <string name="message_status_sending">Sending…</string>
     <string name="message_status_delivered">Delivered %s</string>
     <string name="message_status_failed">Failed to send. Tap to try again</string>
-    <string name="message_status_failed_reason">Not sent: %s. Tap to try again</string>
+    <string name="message_status_failed_reason">Not sent: %s.\nTap to resend</string>
     <string name="message_status_sim">SIM %1$d</string>
     <string name="message_body_too_long_to_display">⚠ Message is long. Copy or Save for the full text</string>
 
