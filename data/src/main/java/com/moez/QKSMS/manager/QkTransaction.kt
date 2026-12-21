@@ -143,12 +143,18 @@ object QkTransaction {
             else explodeSmsMessage(context, messageUri)
     }
 
-    fun sendMessage(context: Context, messageUri: Uri, sentIntent: Intent, deliveryIntent: Intent?
+    /**
+     * @param ignoreCarrierSizeLimit android refuses to send an mms larger than the carrier's size
+     * limit. set this if the user chose a size themselves, so the message goes to the carrier,
+     * which decides
+     */
+    fun sendMessage(context: Context, messageUri: Uri, sentIntent: Intent, deliveryIntent: Intent?,
+                    ignoreCarrierSizeLimit: Boolean = false
     ): Boolean {
         Timber.v("sending message uri $messageUri")
 
         return if (messageUri.toString().startsWith(Telephony.Mms.CONTENT_URI.toString()))
-            sendMmsMessage(context, messageUri, sentIntent)
+            sendMmsMessage(context, messageUri, sentIntent, ignoreCarrierSizeLimit)
             else sendSmsMessage(context, messageUri, sentIntent, deliveryIntent)
     }
 
@@ -448,7 +454,9 @@ object QkTransaction {
         return retVal
     }
 
-    private fun sendMmsMessage(context: Context, messageUri: Uri, sentIntent: Intent): Boolean {
+    private fun sendMmsMessage(
+        context: Context, messageUri: Uri, sentIntent: Intent, ignoreCarrierSizeLimit: Boolean
+    ): Boolean {
         try {
             Timber.v("send mms message uri $messageUri")
 
@@ -499,9 +507,12 @@ object QkTransaction {
 
             Timber.v("using file name $fileName")
 
+            var pduSize = 0
             val contentUri = try {
                 FileOutputStream(mSendFile).use {
-                    it.write(PduComposer(context, sendPdu).make())
+                    val pdu = PduComposer(context, sendPdu).make()
+                    pduSize = pdu.size
+                    it.write(pdu)
                 }
                 (Uri.Builder())
                     .authority(context.packageName + ".MmsFileProvider")
@@ -527,7 +538,12 @@ object QkTransaction {
                 context,
                 contentUri,
                 null,
-                Bundle().apply { putBoolean(SmsManager.MMS_CONFIG_GROUP_MMS_ENABLED, true) },
+                Bundle().apply {
+                    putBoolean(SmsManager.MMS_CONFIG_GROUP_MMS_ENABLED, true)
+                    if (ignoreCarrierSizeLimit) {
+                        putInt(SmsManager.MMS_CONFIG_MAX_MESSAGE_SIZE, pduSize)
+                    }
+                },
                 pendingIntent
             )
         } catch (e: Exception) {

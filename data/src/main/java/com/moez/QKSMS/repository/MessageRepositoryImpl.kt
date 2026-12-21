@@ -24,7 +24,6 @@ import android.app.PendingIntent
 import android.content.ContentUris
 import android.content.Context
 import android.content.Intent
-import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
@@ -59,6 +58,8 @@ import dev.octoshrimpy.quik.receiver.MessageSentReceiver
 import dev.octoshrimpy.quik.receiver.SendDelayedMessageReceiver
 import dev.octoshrimpy.quik.receiver.SendDelayedMessageReceiver.Companion.MESSAGE_ID_EXTRA
 import dev.octoshrimpy.quik.util.ImageUtils
+import kotlin.math.max
+import dev.octoshrimpy.quik.util.ImageCompression
 import dev.octoshrimpy.quik.util.PhoneNumberUtils
 import dev.octoshrimpy.quik.util.Preferences
 import dev.octoshrimpy.quik.util.sha256
@@ -75,7 +76,6 @@ import timber.log.Timber
 import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 import javax.inject.Singleton
-import kotlin.math.sqrt
 
 @Singleton
 open class MessageRepositoryImpl @Inject constructor(
@@ -95,6 +95,15 @@ open class MessageRepositoryImpl @Inject constructor(
 
     companion object {
         const val TELEPHONY_UPDATE_CHUNK_SIZE = 200
+
+        // android's own default when a carrier sets no mms size
+        private const val DEFAULT_MMS_SIZE = 300 * 1024
+
+        // longest image side, in pixels. at least MIN_IMAGE_SIDE whatever the carrier says
+        private const val MIN_IMAGE_SIDE = 1024
+        private const val MAX_IMAGE_SIDE = 1600
+        private const val MAX_IMAGE_SIDE_LARGE = 2048
+        private const val MAX_IMAGE_SIDE_NO_LIMIT = 4096
     }
 
     private fun getMessagesBase(threadId: Long, query: String) =
@@ -443,6 +452,80 @@ open class MessageRepositoryImpl @Inject constructor(
         }
     }
 
+    /**
+     * How big an mms and its images may be
+     *
+     * @param maxBytes the size limit for the whole mms, null for none
+     * @param maxSide the longest side for images, in pixels
+     * @param qualities the jpeg qualities to try, best first
+     */
+    private data class MmsLimits(val maxBytes: Int?, val maxSide: Int, val qualities: List<Int>)
+
+    private fun getMmsLimits(subId: Int): MmsLimits {
+        val mmsSize = prefs.mmsSize.get()
+        return when {
+            // automatic: the carrier's limits, which android's own mms service also enforces
+            mmsSize == -1 -> {
+                val config = tryOrNull(false) {
+                    subId.takeIf { it != -1 }
+                        ?.let(SmsManagerFactory::createSmsManager)
+                        ?.carrierConfigValues
+                        ?: SmsManager.getDefault().carrierConfigValues
+                }
+
+                // an empty bundle if the carrier's values can't be found, so guard against 0
+                val maxBytes = config?.getInt(SmsManager.MMS_CONFIG_MAX_MESSAGE_SIZE)
+                    ?.takeIf { it > 0 }
+                    ?: DEFAULT_MMS_SIZE
+
+                // the carrier's image size is only a hint, and often left at a tiny default
+                // (640x480). bytes are what's enforced. signal did the same
+                val carrierSide = max(
+                    config?.getInt(SmsManager.MMS_CONFIG_MAX_IMAGE_WIDTH) ?: 0,
+                    config?.getInt(SmsManager.MMS_CONFIG_MAX_IMAGE_HEIGHT) ?: 0
+                )
+
+                MmsLimits(
+                    maxBytes,
+                    carrierSide.coerceIn(MIN_IMAGE_SIDE, maxImageSide(maxBytes)),
+                    ImageCompression.JPEG_QUALITIES
+                )
+            }
+
+            // no compression: no size limit, but still re-encoded so images can't use up all
+            // the memory (a 12MP photo is ~48MB decoded)
+            mmsSize == 0 -> MmsLimits(null, MAX_IMAGE_SIDE_NO_LIMIT, listOf(95))
+
+            else -> (mmsSize * 1024).let { maxBytes ->
+                MmsLimits(maxBytes, maxImageSide(maxBytes), ImageCompression.JPEG_QUALITIES)
+            }
+        }
+    }
+
+    // more pixels only help if there are bytes for them
+    private fun maxImageSide(maxBytes: Int) =
+        if (maxBytes >= 1000 * 1024) MAX_IMAGE_SIDE_LARGE else MAX_IMAGE_SIDE
+
+    private fun compressImage(attachment: Attachment, maxBytes: Int, limits: MmsLimits): ByteArray? =
+        when (attachment.getType(context) == "image/gif") {
+            // gifs keep their animation and are only made smaller. there's no quality to lower
+            true -> {
+                var side = limits.maxSide
+                ImageCompression.fit(
+                    maxBytes = maxBytes,
+                    startSide = limits.maxSide,
+                    minSide = ImageCompression.MIN_SIDE,
+                    qualities = listOf(90),
+                    resize = { side = it },
+                    encode = { ImageUtils.getScaledGif(context, attachment.uri, side, side) },
+                    sizeOf = { it.size }
+                )
+            }
+            false -> ImageUtils.getCompressedJpeg(
+                context, attachment.uri, maxBytes, limits.maxSide, limits.qualities
+            )
+        }
+
     override fun sendNewMessages(
         subId: Int, toAddresses: Collection<String>, body: String,
         attachments: Collection<Attachment>, sendAsGroup: Boolean, delayMs: Int
@@ -459,29 +542,14 @@ open class MessageRepositoryImpl @Inject constructor(
 
         if (attachments.isNotEmpty()) {
             Timber.v("has attachments")
-            val smsManager = subId.takeIf { it != -1 }
-                ?.let(SmsManagerFactory::createSmsManager)
-                ?: SmsManager.getDefault()
+            val limits = getMmsLimits(subId)
 
-            val maxWidth = smsManager.carrierConfigValues
-                .getInt(SmsManager.MMS_CONFIG_MAX_IMAGE_WIDTH)
-                .takeIf { prefs.mmsSize.get() == -1 }
+            // what's left for attachments. some room is left for the rest of the mms, like headers
+            val budget: Int = limits.maxBytes
+                ?.let { maxBytes -> (maxBytes * 0.9).toInt() - body.toByteArray().size }
                 ?: Int.MAX_VALUE
 
-            val maxHeight = smsManager.carrierConfigValues
-                .getInt(SmsManager.MMS_CONFIG_MAX_IMAGE_HEIGHT)
-                .takeIf { prefs.mmsSize.get() == -1 }
-                ?: Int.MAX_VALUE
-
-            var remainingBytes = when (prefs.mmsSize.get()) {
-                -1 -> smsManager.carrierConfigValues.getInt(SmsManager.MMS_CONFIG_MAX_MESSAGE_SIZE)
-                0 -> Int.MAX_VALUE
-                else -> prefs.mmsSize.get() * 1024
-            } * 0.9 // Ugly, but buys us a bit of wiggle room
-
-            remainingBytes -= body.takeIf { it.isNotEmpty() }?.toByteArray()?.size ?: 0
-
-            // Attach those that can't be compressed (ie. everything but images)
+            // attach those that can't be compressed (ie. everything but images)
             parts += attachments
                 // filter in non-images only
                 .filter { !it.isImage(context) }
@@ -498,7 +566,6 @@ open class MessageRepositoryImpl @Inject constructor(
                         return@mapNotNull null
                     }
 
-                    remainingBytes -= bytes.size
                     com.google.android.mms.MMSPart().apply {
                         MimeType = it.getType(context)
                         Name = it.getName(context)
@@ -506,111 +573,51 @@ open class MessageRepositoryImpl @Inject constructor(
                     }
                 }
 
-            val imageBytesByAttachment = attachments
-                // filter in images only
-                .filter { it.isImage(context) }
-                .mapNotNull {
-                    try {
-                        it to when (it.getType(context) == "image/gif") {
-                            true -> ImageUtils.getScaledGif(context, it.uri, maxWidth, maxHeight)
-                            false -> ImageUtils.getScaledImage(context, it.uri, maxWidth, maxHeight)
-                        }
-                    } catch (e: Exception) {
-                        // eg. the file was deleted, or isn't an image that can be decoded
-                        Timber.w(e, "Couldn't read image attachment ${it.uri}")
-                        attachmentsUnreadable = true
-                        null
-                    }
+            val imageBudget = budget - parts.sumOf { it.Data.size }
+            val images = attachments.filter { it.isImage(context) }
+
+            when {
+                attachmentsUnreadable -> Unit
+
+                // eg. a video that's too big by itself. it can't be made smaller, and the
+                // images can't help, so don't spend time on them
+                imageBudget < 0 -> {
+                    Timber.w("attachments that can't be compressed are over the size limit")
+                    attachmentsTooLarge = true
                 }
-                .toMap(mutableMapOf())
 
-            val imageByteCount = imageBytesByAttachment.values.sumOf { it.size }
-            if (imageByteCount > remainingBytes) {
-                imageBytesByAttachment.forEach { (attachment, originalBytes) ->
-                    val maxBytes = originalBytes.size / imageByteCount.toFloat() * remainingBytes
-
-                    // Get the dimensions of the image we have. it's already scaled to the max
-                    // width/height and rotated, unlike the source file, so the new sizes below
-                    // are actually smaller than it
-                    val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                    BitmapFactory.decodeByteArray(originalBytes, 0, originalBytes.size, options)
-                    val width = options.outWidth
-                    val height = options.outHeight
-                    if ((width <= 0) || (height <= 0)) {
-                        Timber.w("Couldn't read the size of the scaled image")
-                        attachmentsTooLarge = true
-                        return@forEach
-                    }
-                    val aspectRatio = width.toFloat() / height.toFloat()
-
-                    var attempts = 0
-                    var scaledBytes = originalBytes
-
-                    while (scaledBytes.size > maxBytes) {
-                        // Estimate how much we need to scale the image down by. If it's still
-                        // too big, we'll need to try smaller and smaller values
-                        val scale = maxBytes / originalBytes.size * (0.9 - attempts * 0.2)
-                        if (scale <= 0) {
-                            Timber.w(
-                                "Failed to compress ${
-                                    originalBytes.size / 1024
-                                }Kb to ${maxBytes.toInt() / 1024}Kb"
-                            )
-                            attachmentsTooLarge = true
-                            return@forEach
-                        }
-
-                        val newArea = scale * width * height
-                        val newWidth = sqrt(newArea * aspectRatio).toInt()
-                        val newHeight = (newWidth / aspectRatio).toInt()
-
-                        attempts++
-                        scaledBytes = try {
-                            when (attachment.getType(context) == "image/gif") {
-                                true -> ImageUtils.getScaledGif(
-                                    context, attachment.uri, newWidth, newHeight
-                                )
-
-                                false -> ImageUtils.getScaledImage(
-                                    context, attachment.uri, newWidth, newHeight
-                                )
-                            }
+                images.isNotEmpty() -> {
+                    val compressed = ImageCompression.share(
+                        items = images,
+                        budget = imageBudget,
+                        weightOf = { ImageUtils.getPixelCount(context, it.uri) },
+                        sizeOf = { bytes: ByteArray -> bytes.size }
+                    ) { attachment, maxBytes ->
+                        try {
+                            compressImage(attachment, maxBytes, limits)
+                                ?: run {
+                                    Timber.w("Couldn't make ${attachment.uri} fit in ${maxBytes / 1024}Kb")
+                                    attachmentsTooLarge = true
+                                    null
+                                }
                         } catch (e: Exception) {
+                            // eg. the file was deleted, or isn't an image that can be decoded
                             Timber.w(e, "Couldn't read image attachment ${attachment.uri}")
                             attachmentsUnreadable = true
-                            return@forEach
+                            null
                         }
-
-                        Timber.d(
-                            "Compression attempt $attempts: ${
-                                scaledBytes.size / 1024
-                            }/${maxBytes.toInt() / 1024}Kb ($width*$height -> $newWidth*${
-                                newHeight
-                            })"
-                        )
-
-                        // release the attachment hold on the image bytes so the GC can reclaim
-                        attachment.releaseResourceBytes()
                     }
 
-                    Timber.v(
-                        "Compressed ${originalBytes.size / 1024}Kb to ${
-                            scaledBytes.size / 1024
-                        }Kb with a target size of ${
-                            maxBytes.toInt() / 1024
-                        }Kb in $attempts attempts"
-                    )
-                    imageBytesByAttachment[attachment] = scaledBytes
-                }
-            }
-
-            imageBytesByAttachment.forEach { (attachment, bytes) ->
-                parts += com.google.android.mms.MMSPart().apply {
-                    MimeType =
-                        if (attachment.getType(context) == "image/gif") ContentType.IMAGE_GIF
-                        else ContentType.IMAGE_JPEG
-                    Name = attachment.getName(context)
-                    Data = bytes
+                    compressed?.forEachIndexed { index, bytes ->
+                        val attachment = images[index]
+                        parts += com.google.android.mms.MMSPart().apply {
+                            MimeType =
+                                if (attachment.getType(context) == "image/gif") ContentType.IMAGE_GIF
+                                else ContentType.IMAGE_JPEG
+                            Name = attachment.getName(context)
+                            Data = bytes
+                        }
+                    }
                 }
             }
         }
@@ -717,7 +724,12 @@ open class MessageRepositoryImpl @Inject constructor(
 
                 // use values from os provider to resend the message, except subId
                 val handedOff = try {
-                    QkTransaction.sendMessage(context, message.getUri(), sentIntent, deliveryIntent)
+                    QkTransaction.sendMessage(
+                        context, message.getUri(), sentIntent, deliveryIntent,
+                        // the user chose a size, so android's own check mustn't hold the
+                        // message to the carrier's
+                        ignoreCarrierSizeLimit = (prefs.mmsSize.get() != -1)
+                    )
                 } catch (e: Exception) {
                     Timber.e(e, "sending message id ${message.id} threw")
                     false
