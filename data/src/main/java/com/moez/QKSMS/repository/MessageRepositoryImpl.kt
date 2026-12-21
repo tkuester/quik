@@ -824,29 +824,39 @@ open class MessageRepositoryImpl @Inject constructor(
 
             realm.where(Message::class.java).equalTo("id", messageId).findFirst()
                 ?.let { message ->
-                    if (message.isSms()) {
-                        // update the message in realm
-                        realm.executeTransaction { message.boxId = Sms.MESSAGE_TYPE_SENT }
-
-                        // Update the message in the native ContentProvider
-                        context.contentResolver.update(
-                            message.getUri(),
-                            contentValuesOf(Sms.TYPE to Sms.MESSAGE_TYPE_SENT),
-                            null,
-                            null
-                        )
-                    } else {
-                        // update the message in realm
-                        realm.executeTransaction { message.boxId = Mms.MESSAGE_BOX_SENT }
-
-                        // Update the message in the native ContentProvider
-                        context.contentResolver.update(
-                            message.getUri(),
-                            contentValuesOf(Mms.MESSAGE_BOX to Mms.MESSAGE_BOX_SENT),
-                            null,
-                            null
-                        )
+                    val (failedBox, sentBox) = when (message.isSms()) {
+                        true -> Pair(Sms.MESSAGE_TYPE_FAILED, Sms.MESSAGE_TYPE_SENT)
+                        false -> Pair(Mms.MESSAGE_BOX_FAILED, Mms.MESSAGE_BOX_SENT)
                     }
+
+                    // a long sms is sent in parts, and each part reports its own result. if an
+                    // earlier part failed, a later part succeeding must not make it look sent.
+                    // checked inside the transaction, which sees the latest state, because the
+                    // parts' results are handled concurrently. resending goes through
+                    // markSending first, which clears the failed state
+                    var markedSent = false
+                    realm.executeTransaction {
+                        if (message.boxId != failedBox) {
+                            message.boxId = sentBox
+                            markedSent = true
+                        }
+                    }
+
+                    if (!markedSent) {
+                        Timber.w("message id $messageId already failed, not marking it sent")
+                        return@let
+                    }
+
+                    // Update the message in the native ContentProvider
+                    context.contentResolver.update(
+                        message.getUri(),
+                        when (message.isSms()) {
+                            true -> contentValuesOf(Sms.TYPE to sentBox)
+                            false -> contentValuesOf(Mms.MESSAGE_BOX to sentBox)
+                        },
+                        null,
+                        null
+                    )
                 }
         }
     }
