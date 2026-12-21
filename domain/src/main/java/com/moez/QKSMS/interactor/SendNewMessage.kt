@@ -62,9 +62,15 @@ class SendNewMessage @Inject constructor(
             ?:let { Timber.e("unable to get or create a conversation record"); null }
         }
         .map { conversation ->
-            // send the message
-            messageRepo.sendNewMessages(params.subId, conversation.recipients.map { it.address },
-                params.body, params.attachments, params.sendAsGroup, params.delay)
+            // send to exactly the addresses we were given. the conversation lookup above matches
+            // numbers loosely, so the conversation's recipients can be a different number (eg.
+            // "555-1234" matches "+1 415 555 1234"). only use them when no addresses were given
+            val addresses = params.addresses.ifEmpty {
+                conversation.recipients.map { it.address }
+            }
+
+            messageRepo.sendNewMessages(params.subId, addresses, params.body,
+                params.attachments, params.sendAsGroup, params.delay)
         }
         .map { messages -> messages.map { it.threadId } }
         .doOnNext { threadIds ->
