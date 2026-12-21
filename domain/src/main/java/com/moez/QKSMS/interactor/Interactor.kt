@@ -40,6 +40,17 @@ abstract class Interactor<in Params> : Disposable {
                 .subscribe({}, Timber::w)
     }
 
+    /**
+     * Like [execute], but also tells [onError] if it fails, on the main thread. [onComplete] isn't
+     * called then
+     */
+    fun execute(params: Params, onComplete: () -> Unit, onError: (Throwable) -> Unit) {
+        disposables += buildObservable(params)
+                .subscribeOn(Schedulers.io())
+                .observeOn(AndroidSchedulers.mainThread())
+                .subscribe({}, { error -> Timber.w(error); onError(error) }, onComplete)
+    }
+
     override fun dispose() {
         return disposables.dispose()
     }

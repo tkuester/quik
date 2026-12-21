@@ -18,6 +18,7 @@
  */
 package dev.octoshrimpy.quik.feature.qkreply
 
+import android.content.Context
 import android.telephony.SmsMessage
 import com.uber.autodispose.android.lifecycle.scope
 import com.uber.autodispose.autoDisposable
@@ -25,6 +26,7 @@ import dev.octoshrimpy.quik.R
 import dev.octoshrimpy.quik.common.ExternalNavigator
 import dev.octoshrimpy.quik.common.Navigator
 import dev.octoshrimpy.quik.common.base.QkViewModel
+import dev.octoshrimpy.quik.common.util.extensions.makeToast
 import dev.octoshrimpy.quik.compat.SubscriptionManagerCompat
 import dev.octoshrimpy.quik.extensions.asObservable
 import dev.octoshrimpy.quik.extensions.mapNotNull
@@ -48,6 +50,7 @@ import javax.inject.Named
 
 class QkReplyViewModel @Inject constructor(
     @Named("threadId") private val threadId: Long,
+    private val context: Context,
     private val conversationRepo: ConversationRepository,
     private val deleteMessages: DeleteMessages,
     private val markRead: MarkRead,
@@ -217,10 +220,19 @@ class QkReplyViewModel @Inject constructor(
                 .withLatestFrom(view.textChangedIntent) { _, body -> body }
                 .map { body -> body.toString() }
                 .withLatestFrom(state, conversation) { body, state, conversation ->
-                    sendNewMessage.execute(SendNewMessage.Params(
-                        state.subscription?.subscriptionId ?: -1, 0,
-                        conversation.recipients.map { it.address }, body, conversation.sendAsGroup
-                    ))
+                    sendNewMessage.execute(
+                        SendNewMessage.Params(
+                            state.subscription?.subscriptionId ?: -1, 0,
+                            conversation.recipients.map { it.address }, body,
+                            conversation.sendAsGroup
+                        ),
+                        onComplete = {},
+                        onError = {
+                            // nothing was saved, so give the user their text back
+                            context.makeToast(R.string.compose_send_not_saved)
+                            view.setDraft(body)
+                        }
+                    )
                     view.setDraft("")
                 }
                 .doOnNext {

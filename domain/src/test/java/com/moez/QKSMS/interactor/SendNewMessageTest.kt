@@ -21,6 +21,7 @@ package dev.octoshrimpy.quik.interactor
 import dev.octoshrimpy.quik.manager.ShortcutManager
 import dev.octoshrimpy.quik.manager.WidgetManager
 import dev.octoshrimpy.quik.model.Conversation
+import dev.octoshrimpy.quik.model.Message
 import dev.octoshrimpy.quik.model.Recipient
 import dev.octoshrimpy.quik.repository.ConversationRepository
 import dev.octoshrimpy.quik.repository.MessageRepository
@@ -53,7 +54,7 @@ class SendNewMessageTest {
         RxAndroidPlugins.setInitMainThreadSchedulerHandler { Schedulers.trampoline() }
         RxAndroidPlugins.setMainThreadSchedulerHandler { Schedulers.trampoline() }
         `when`(messageRepo.sendNewMessages(anyInt(), anyCollection(), anyString(), anyCollection(),
-            anyBoolean(), anyInt())).thenReturn(listOf())
+            anyBoolean(), anyInt())).thenReturn(listOf(Message().apply { threadId = 42 }))
     }
 
     @After
@@ -84,12 +85,34 @@ class SendNewMessageTest {
             anyCollection(), anyBoolean(), anyInt())
     }
 
-    private fun send(threadId: Long, addresses: List<String>) {
-        sendNewMessage.buildObservable(
-            SendNewMessage.Params(subId = -1, threadId = threadId, addresses = addresses,
-                body = "hello", sendAsGroup = false)
-        ).test().assertNoErrors()
+    @Test
+    fun failsIfNoConversationCouldBeCreated() {
+        // eg. the system refused to create a thread. nothing is saved, so the caller must know
+        buildSend(threadId = 0, addresses = listOf("+14155551234"))
+            .test()
+            .assertError(SendNewMessage.MessageNotSavedException::class.java)
     }
+
+    @Test
+    fun failsIfTheMessageCouldNotBeSaved() {
+        val given = listOf("+14155551234")
+        `when`(conversationRepo.getOrCreateConversation(given)).thenReturn(conversationWith("+14155551234"))
+        `when`(messageRepo.sendNewMessages(anyInt(), anyCollection(), anyString(), anyCollection(),
+            anyBoolean(), anyInt())).thenReturn(listOf())
+
+        buildSend(threadId = 0, addresses = given)
+            .test()
+            .assertError(SendNewMessage.MessageNotSavedException::class.java)
+    }
+
+    private fun send(threadId: Long, addresses: List<String>) {
+        buildSend(threadId, addresses).test().assertNoErrors()
+    }
+
+    private fun buildSend(threadId: Long, addresses: List<String>) = sendNewMessage.buildObservable(
+        SendNewMessage.Params(subId = -1, threadId = threadId, addresses = addresses,
+            body = "hello", sendAsGroup = false)
+    )
 
     // mockito's eq() returns null, which kotlin rejects for non-null parameters
     private fun <T> eqValue(value: T): T {

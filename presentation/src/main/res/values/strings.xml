@@ -162,6 +162,7 @@
     <string name="compose_details_delivered">Delivered: %s</string>
     <string name="compose_details_error_code">Error code: %d</string>
     <!-- When a message that failed to send was attempted -->
+    <string name="compose_send_not_saved">Message couldn\'t be saved, so it wasn\'t sent</string>
     <string name="compose_details_attempted">Attempted: %s</string>
     <string name="compose_details_error_reason">Error: %s</string>
 

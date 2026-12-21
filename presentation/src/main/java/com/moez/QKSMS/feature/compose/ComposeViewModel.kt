@@ -142,6 +142,9 @@ class ComposeViewModel @Inject constructor(
     private var shouldShowContacts = threadId == 0L && addresses.isEmpty()
     private var showScheduledToast = false
 
+    // the text and attachments of a message that couldn't be saved when sending
+    private val sendNotSaved: Subject<Pair<String, List<Attachment>>> = PublishSubject.create()
+
     private var bluetoothMicManager: BluetoothMicManager? = null
 
     init {
@@ -1229,9 +1232,13 @@ class ComposeViewModel @Inject constructor(
 
                     // send message
                     else -> {
+                        val sentBody = body.toString()
+                        val sentAttachments = state.attachments.toList()
                         sendNewMessage.execute(
-                            SendNewMessage.Params(subId, 0, addresses, body.toString(),
-                                sendAsGroup, state.attachments.toList(), delay)
+                            SendNewMessage.Params(subId, 0, addresses, sentBody,
+                                sendAsGroup, sentAttachments, delay),
+                            onComplete = {},
+                            onError = { sendNotSaved.onNext(Pair(sentBody, sentAttachments)) }
                         )
                     }
                 }
@@ -1248,6 +1255,19 @@ class ComposeViewModel @Inject constructor(
                 if (showScheduledToast) {
                     context.makeToast(R.string.compose_scheduled_toast)
                     showScheduledToast = false
+                }
+            }
+            .autoDisposable(view.scope())
+            .subscribe()
+
+        // nothing was saved when sending, so nothing was sent and nothing shows in the
+        // conversation. give the user back what they wrote, unless they've started a new message
+        sendNotSaved
+            .withLatestFrom(view.textChangedIntent, state) { (body, attachments), text, state ->
+                context.makeToast(R.string.compose_send_not_saved)
+                if (text.isBlank() && state.attachments.isEmpty()) {
+                    view.setDraft(body)
+                    newState { copy(attachments = attachments) }
                 }
             }
             .autoDisposable(view.scope())

@@ -60,7 +60,9 @@ class RemoteMessagingReceiver : BroadcastReceiver() {
                 conversation?.recipients?.map { it.address } ?: return,
                 remoteInput.getCharSequence("body").toString(),
                 conversation.sendAsGroup
-            )
-        ) { pendingRepository.finish() }
+            ),
+            onComplete = { pendingRepository.finish() },
+            onError = { pendingRepository.finish() }
+        )
     }
 }

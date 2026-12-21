@@ -19,13 +19,11 @@
 package dev.octoshrimpy.quik.interactor
 
 import dev.octoshrimpy.quik.manager.ShortcutManager
-import dev.octoshrimpy.quik.extensions.mapNotNull
 import dev.octoshrimpy.quik.model.Attachment
 import dev.octoshrimpy.quik.repository.ConversationRepository
 import dev.octoshrimpy.quik.repository.MessageRepository
 import io.reactivex.Flowable
 import io.reactivex.android.schedulers.AndroidSchedulers
-import timber.log.Timber
 import javax.inject.Inject
 
 class SendNewMessage @Inject constructor(
@@ -34,6 +32,12 @@ class SendNewMessage @Inject constructor(
     private val updateBadge: UpdateBadge,
     private val shortcutManager: ShortcutManager
 ) : Interactor<SendNewMessage.Params>() {
+
+    /**
+     * Nothing was saved, so nothing was sent and nothing will show in the conversation. The caller
+     * should keep what the user wrote
+     */
+    class MessageNotSavedException(message: String) : Exception(message)
 
     data class Params(
         val subId: Int,
@@ -46,7 +50,7 @@ class SendNewMessage @Inject constructor(
     )
 
     override fun buildObservable(params: Params): Flowable<*> = Flowable.just(Unit)
-        .mapNotNull {
+        .map {
             // if addresses are provided, prefer them over the thread id because from a user
             // perspective it is more important that the intended recipients are messaged rather
             // than that messages go to a thread id
@@ -59,7 +63,7 @@ class SendNewMessage @Inject constructor(
 
                 else -> null
             }
-            ?:let { Timber.e("unable to get or create a conversation record"); null }
+            ?: throw MessageNotSavedException("unable to get or create a conversation record")
         }
         .map { conversation ->
             // send to exactly the addresses we were given. the conversation lookup above matches
@@ -71,6 +75,7 @@ class SendNewMessage @Inject constructor(
 
             messageRepo.sendNewMessages(params.subId, addresses, params.body,
                 params.attachments, params.sendAsGroup, params.delay)
+                .ifEmpty { throw MessageNotSavedException("unable to save the message") }
         }
         .map { messages -> messages.map { it.threadId } }
         .doOnNext { threadIds ->
