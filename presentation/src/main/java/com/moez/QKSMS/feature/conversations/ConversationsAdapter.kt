@@ -104,8 +104,8 @@ class ConversationsAdapter @Inject constructor(
         val lastMessage = conversation.lastMessage
         val recipient = when {
             conversation.recipients.size == 1 || lastMessage == null -> conversation.recipients.firstOrNull()
-            else -> conversation.recipients.find { recipient ->
-                phoneNumberUtils.compare(recipient.address, lastMessage.address)
+            else -> phoneNumberUtils.bestMatch(lastMessage.address, conversation.recipients) { recipient ->
+                listOf(recipient.address)
             }
         }
         val theme = colors.theme(recipient).theme

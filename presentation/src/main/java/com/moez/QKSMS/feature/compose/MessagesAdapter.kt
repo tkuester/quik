@@ -532,8 +532,8 @@ class MessagesAdapter @Inject constructor(
             if (super.get(key)?.isValid != true)
                 set(
                     key,
-                    conversation?.recipients?.firstOrNull {
-                        phoneNumberUtils.compare(it.address, key)
+                    conversation?.recipients?.let { recipients ->
+                        phoneNumberUtils.bestMatch(key, recipients) { listOf(it.address) }
                     }
                 )
 

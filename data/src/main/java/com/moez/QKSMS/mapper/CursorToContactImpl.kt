@@ -59,6 +59,9 @@ class CursorToContactImpl @Inject constructor(
         const val COLUMN_STARRED = 8
         const val CONTACT_LAST_UPDATED = 9
         const val COLUMN_CONTACT_ID = 10
+
+        // oldest contact first, then its numbers in the order they were added
+        const val SORT_ORDER = "${Phone.CONTACT_ID} ASC, ${Phone._ID} ASC"
     }
 
     override fun map(from: Cursor) = Contact().apply {
@@ -78,7 +81,8 @@ class CursorToContactImpl @Inject constructor(
 
     override fun getContactsCursor(): Cursor? {
         return when (permissionManager.hasContacts()) {
-            true -> context.contentResolver.query(URI, PROJECTION, null, null, null)
+            // a fixed order, so when two contacts share a number the same one is picked every time
+            true -> context.contentResolver.query(URI, PROJECTION, null, null, SORT_ORDER)
             false -> null
         }
     }

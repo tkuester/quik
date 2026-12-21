@@ -328,7 +328,7 @@ class ComposeViewModel @Inject constructor(
                     }
                     // Filter out any numbers that are already selected
                     hashmap.filter { (address) ->
-                        chips.none { recipient -> phoneNumberUtils.compare(address, recipient.address) }
+                        chips.none { recipient -> phoneNumberUtils.isSameNumber(address, recipient.address) }
                     }
                 }
                 .filter { hashmap -> hashmap.isNotEmpty() }
@@ -337,7 +337,7 @@ class ComposeViewModel @Inject constructor(
                         conversationRepo.getRecipients()
                                 .asSequence()
                                 .filter { recipient -> recipient.contact?.lookupKey == lookupKey }
-                                .firstOrNull { recipient -> phoneNumberUtils.compare(recipient.address, address) }
+                                .firstOrNull { recipient -> phoneNumberUtils.isSameNumber(recipient.address, address) }
                                 ?: Recipient(
                                         address = address,
                                         contact = lookupKey?.let(contactRepo::getUnmanagedContact))
@@ -766,9 +766,9 @@ class ComposeViewModel @Inject constructor(
             .mapNotNull { messageId -> messageRepo.getMessage(messageId) }
             .withLatestFrom(conversation) { message, conv ->
                 message.emojiReactions.map { reaction ->
-                    val contactName = conv.recipients
-                        .firstOrNull { recipient ->
-                            phoneNumberUtils.compare(recipient.address, reaction.senderAddress)
+                    val contactName = phoneNumberUtils
+                        .bestMatch(reaction.senderAddress, conv.recipients) { recipient ->
+                            listOf(recipient.address)
                         }
                         ?.getDisplayName()
                         ?: reaction.senderAddress

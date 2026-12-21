@@ -263,9 +263,9 @@ class ConversationRepositoryImpl @Inject constructor(
             .equalTo("id", threadId)
             .findFirst()
             ?.let { conversation ->
-                val conversationLastSmsSender: String? = conversation.recipients.find { recipient ->
-                    phoneNumberUtils.compare(recipient.address, conversation.lastMessage!!.address)
-                }?.contact?.name
+                val conversationLastSmsSender: String? = phoneNumberUtils.bestMatch(
+                    conversation.lastMessage!!.address, conversation.recipients
+                ) { recipient -> listOf(recipient.address) }?.contact?.name
 
                 Pair(conversation, conversationLastSmsSender)
             }
@@ -329,7 +329,7 @@ class ConversationRepositoryImpl @Inject constructor(
                 .filter { conversation -> conversation.recipients.size == recipients.size }
                 .find { conversation ->
                     conversation.recipients.map { it.address }.all { recipientAddress ->
-                        recipients.any { phoneNumberUtils.compare(it, recipientAddress) }
+                        recipients.any { phoneNumberUtils.isSameNumber(it, recipientAddress) }
                     }
                 }
                 ?.let { realm.copyFromRealm(it) }
@@ -508,10 +508,8 @@ class ConversationRepositoryImpl @Inject constructor(
                             .flatten()
                             .map { recipient ->
                                 recipient.apply {
-                                    contact = realmContacts.firstOrNull { realmContact ->
-                                        realmContact.numbers.any {
-                                            phoneNumberUtils.compare(it.address, address)
-                                        }
+                                    contact = phoneNumberUtils.bestMatch(address, realmContacts) { realmContact ->
+                                        realmContact.numbers.map { it.address }
                                     }
                                     ?.let { realm.copyFromRealm(it) }
                                 }
@@ -549,10 +547,8 @@ class ConversationRepositoryImpl @Inject constructor(
             val matchedRecipients = addresses.map { address ->
                 Recipient().apply {
                     this.address = address
-                    contact = realmContacts.firstOrNull { realmContact ->
-                            realmContact.numbers.any {
-                                phoneNumberUtils.compare(it.address, address)
-                            }
+                    contact = phoneNumberUtils.bestMatch(address, realmContacts) { realmContact ->
+                            realmContact.numbers.map { it.address }
                         }
                         ?.let { realm.copyFromRealm(it) }
                 }
