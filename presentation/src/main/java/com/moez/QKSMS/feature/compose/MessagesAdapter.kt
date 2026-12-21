@@ -46,6 +46,7 @@ import dev.octoshrimpy.quik.common.base.QkRealmAdapter
 import dev.octoshrimpy.quik.common.base.QkViewHolder
 import dev.octoshrimpy.quik.common.util.Colors
 import dev.octoshrimpy.quik.common.util.DateFormatter
+import dev.octoshrimpy.quik.common.util.SendFailureReasons
 import dev.octoshrimpy.quik.common.util.TextViewStyler
 import dev.octoshrimpy.quik.common.util.extensions.dpToPx
 import dev.octoshrimpy.quik.common.util.extensions.setBackgroundTint
@@ -470,7 +471,9 @@ class MessagesAdapter @Inject constructor(
                     R.string.message_status_delivered,
                     dateFormatter.getTimestamp(message.dateSent)
                 )
-                message.isFailedMessage() -> context.getString(R.string.message_status_failed)
+                message.isFailedMessage() -> SendFailureReasons.short(context, message)
+                    ?.let { reason -> context.getString(R.string.message_status_failed_reason, reason) }
+                    ?: context.getString(R.string.message_status_failed)
                 bodyTextTruncated -> context.getString(R.string.message_body_too_long_to_display)
                 (!message.isMe() && (conversation?.recipients?.size ?: 0) > 1) ->
                     // incoming group message

@@ -95,8 +95,13 @@ class MessageDetailsFormatter @Inject constructor(
             ?.let { context.getString(R.string.compose_details_delivered, it) }
             ?.let(builder::appendLine)
 
+        SendFailureReasons.full(context, message)
+            ?.let { context.getString(R.string.compose_details_error_reason, it) }
+            ?.let(builder::appendLine)
+
+        // shown for mms too: their codes are as useful as sms ones when reporting a problem
         message.errorCode
-            .takeIf { it != 0 && message.isSms() }
+            .takeIf { it != 0 }
             ?.let { context.getString(R.string.compose_details_error_code, it) }
             ?.let(builder::appendLine)
 

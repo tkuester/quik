@@ -439,9 +439,14 @@ class NotificationManagerImpl @Inject constructor(
             .setSemanticAction(NotificationCompat.Action.SEMANTIC_ACTION_NONE)
             .build()
 
+        val failedText = context.getString(R.string.notification_message_failed_text, conversation.getTitle())
+        val reason = SendFailureReasons.full(context, message)
+
         val notification = NotificationCompat.Builder(context, getChannelIdForNotification(threadId))
                 .setContentTitle(context.getString(R.string.notification_message_failed_title))
-                .setContentText(context.getString(R.string.notification_message_failed_text, conversation.getTitle()))
+                .setContentText(failedText)
+                .setStyle(NotificationCompat.BigTextStyle()
+                        .bigText(reason?.let { "$failedText\n${context.getString(R.string.compose_details_error_reason, it)}" } ?: failedText))
                 .addAction(resendAction)
                 .setColor(colors.theme(lastRecipient).theme)
                 .setPriority(NotificationManagerCompat.IMPORTANCE_MAX)
