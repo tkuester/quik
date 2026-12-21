@@ -83,8 +83,8 @@ abstract class QkThemedActivity : QkActivity() {
                             .mapNotNull { messages -> messages.firstOrNull() }
                             .distinctUntilChanged { message -> message.address }
                             .mapNotNull { message ->
-                                conversation.recipients.find { recipient ->
-                                    phoneNumberUtils.compare(recipient.address, message.address)
+                                phoneNumberUtils.bestMatch(message.address, conversation.recipients) { recipient ->
+                                    listOf(recipient.address)
                                 }
                             }
                             .map { recipient -> Optional(recipient) }

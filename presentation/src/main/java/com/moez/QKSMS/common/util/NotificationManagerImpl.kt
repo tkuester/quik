@@ -150,8 +150,8 @@ class NotificationManagerImpl @Inject constructor(
 
         val conversation = conversationRepo.getConversation(threadId) ?: return
         val lastRecipient = conversation.lastMessage?.let { lastMessage ->
-            conversation.recipients.find { recipient ->
-                phoneNumberUtils.compare(recipient.address, lastMessage.address)
+            phoneNumberUtils.bestMatch(lastMessage.address, conversation.recipients) { recipient ->
+                listOf(recipient.address)
             }
         } ?: conversation.recipients.firstOrNull()
 
@@ -202,7 +202,9 @@ class NotificationManagerImpl @Inject constructor(
                 .flatMap { it.numbers }
                 .map { it.address }
                 .any { contactNumber ->
-                    msgRecipientNumbers.any { phoneNumberUtils.compare(contactNumber, it) }
+                    // loose on purpose: getting this wrong only decides whether the notification
+                    // makes a sound, and silencing a real contact is worse than not silencing
+                    msgRecipientNumbers.any { phoneNumberUtils.isPossiblySameNumber(contactNumber, it) }
                 }
         })
             notification.setSilent(true)
@@ -221,8 +223,8 @@ class NotificationManagerImpl @Inject constructor(
             val person = Person.Builder()
 
             if (!message.isMe()) {
-                val recipient = conversation.recipients.find { recipient ->
-                    phoneNumberUtils.compare(recipient.address, message.address)
+                val recipient = phoneNumberUtils.bestMatch(message.address, conversation.recipients) { recipient ->
+                    listOf(recipient.address)
                 }
 
                 if(recipient != null)
@@ -407,8 +409,8 @@ class NotificationManagerImpl @Inject constructor(
 
         val conversation = conversationRepo.getConversation(message.threadId) ?: return
         val lastRecipient = conversation.lastMessage?.let { lastMessage ->
-            conversation.recipients.find { recipient ->
-                phoneNumberUtils.compare(recipient.address, lastMessage.address)
+            phoneNumberUtils.bestMatch(lastMessage.address, conversation.recipients) { recipient ->
+                listOf(recipient.address)
             }
         } ?: conversation.recipients.firstOrNull()
 

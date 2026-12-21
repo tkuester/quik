@@ -107,10 +107,8 @@ class ScheduledMessageAdapter @Inject constructor(
 
         override fun get(key: String): Contact? {
             if (super.get(key)?.isValid != true) {
-                set(key, contacts.firstOrNull { contact ->
-                    contact.numbers.any {
-                        phoneNumberUtils.compare(it.address, key)
-                    }
+                set(key, phoneNumberUtils.bestMatch(key, contacts) { contact ->
+                    contact.numbers.map { it.address }
                 })
             }
             return super.get(key)?.takeIf { it.isValid }

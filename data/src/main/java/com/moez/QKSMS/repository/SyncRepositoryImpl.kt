@@ -219,13 +219,8 @@ class SyncRepositoryImpl @Inject constructor(
                                 )
                             )
                             val rec = cursorToRecipient.map(cursor).apply {
-                                contact = contacts.firstOrNull { c ->
-                                    c.numbers.any { num ->
-                                        phoneNumberUtils.compare(
-                                            address,
-                                            num.address
-                                        )
-                                    }
+                                contact = phoneNumberUtils.bestMatch(address, contacts) { c ->
+                                    c.numbers.map { num -> num.address }
                                 }
                             }
                             realm.insertOrUpdate(rec)
@@ -368,8 +363,8 @@ class SyncRepositoryImpl @Inject constructor(
 
                 // Update all the recipients with the new contacts
                 recipients.forEach { recipient ->
-                    recipient.contact = contacts.find { contact ->
-                        contact.numbers.any { phoneNumberUtils.compare(recipient.address, it.address) }
+                    recipient.contact = phoneNumberUtils.bestMatch(recipient.address, contacts) { contact ->
+                        contact.numbers.map { it.address }
                     }
                 }
 
@@ -399,7 +394,7 @@ class SyncRepositoryImpl @Inject constructor(
                             .forEach { number ->
                                 number.isDefault = defaultNumberIds.any { id -> id == number.id }
                                 val duplicate = uniqueNumbers.find { other ->
-                                    phoneNumberUtils.compare(number.address, other.address)
+                                    phoneNumberUtils.isSameNumber(number.address, other.address)
                                 }
 
                                 if (duplicate == null) {

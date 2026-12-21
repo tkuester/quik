@@ -35,7 +35,7 @@ class BlockingRepositoryImpl @Inject constructor(
 
             val blockedNumbers = realm.where(BlockedNumber::class.java).findAll()
             val newAddresses = addresses.filter { address ->
-                blockedNumbers.none { number -> phoneNumberUtils.compare(number.address, address) }
+                blockedNumbers.none { number -> phoneNumberUtils.isSameNumber(number.address, address) }
             }
 
             val maxId = realm.where(BlockedNumber::class.java)
@@ -69,7 +69,7 @@ class BlockingRepositoryImpl @Inject constructor(
         return Realm.getDefaultInstance().use { realm ->
             realm.where(BlockedNumber::class.java)
                     .findAll()
-                    .any { number -> phoneNumberUtils.compare(number.address, address) }
+                    .any { number -> phoneNumberUtils.isSameNumber(number.address, address) }
         }
     }
 
@@ -89,7 +89,7 @@ class BlockingRepositoryImpl @Inject constructor(
             val ids = realm.where(BlockedNumber::class.java)
                     .findAll()
                     .filter { number ->
-                        addresses.any { address -> phoneNumberUtils.compare(number.address, address) }
+                        addresses.any { address -> phoneNumberUtils.isSameNumber(number.address, address) }
                     }
                     .map { number -> number.id }
                     .toLongArray()

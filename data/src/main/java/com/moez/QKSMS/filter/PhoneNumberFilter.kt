@@ -27,7 +27,7 @@ class PhoneNumberFilter @Inject constructor(
 
     override fun filter(item: String, query: CharSequence): Boolean {
         val allCharactersDialable = query.all { phoneNumberUtils.isReallyDialable(it) }
-        return allCharactersDialable && (phoneNumberUtils.compare(item, query.toString()) ||
+        return allCharactersDialable && (phoneNumberUtils.isPossiblySameNumber(item, query.toString()) ||
                 phoneNumberUtils.normalizeNumber(item).contains(phoneNumberUtils.normalizeNumber(query.toString())))
     }
 
