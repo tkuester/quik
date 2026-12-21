@@ -161,6 +161,36 @@
     <string name="compose_details_received">Received: %s</string>
     <string name="compose_details_delivered">Delivered: %s</string>
     <string name="compose_details_error_code">Error code: %d</string>
+    <string name="compose_details_error_reason">Error: %s</string>
+
+    <!-- Why a message failed to send, short. Several errors share one. Shown in the message as "Not sent: %s. Tap to try again" -->
+    <string name="send_failure_short_no_signal">No signal</string>
+    <string name="send_failure_short_no_data">No mobile data</string>
+    <string name="send_failure_short_network">Network error</string>
+    <string name="send_failure_short_carrier_settings">Carrier settings</string>
+    <string name="send_failure_short_sim">SIM unavailable</string>
+    <string name="send_failure_short_not_allowed">Not allowed</string>
+    <string name="send_failure_short_invalid_message">Invalid message</string>
+
+    <!-- Why a message failed to send, in full. Shown in message details as "Error: %s" -->
+    <string name="send_failure_radio_off">The mobile radio is off. Is airplane mode on?</string>
+    <string name="send_failure_no_service">No mobile service</string>
+    <string name="send_failure_radio_not_available">The mobile radio isn\'t available</string>
+    <string name="send_failure_encoding">The message couldn\'t be encoded</string>
+    <string name="send_failure_limit_exceeded">Too many messages were sent recently, so Android paused sending</string>
+    <string name="send_failure_fdn">Blocked by the SIM\'s fixed dialing numbers</string>
+    <string name="send_failure_short_code">Sending to this short code isn\'t allowed</string>
+    <string name="send_failure_network_reject">The mobile network rejected the message</string>
+    <string name="send_failure_network_error">Mobile network error</string>
+    <string name="send_failure_invalid_smsc">The SIM\'s message center (SMSC) number is invalid</string>
+    <string name="send_failure_mms_no_data">No mobile data connection. Picture and group messages need mobile data</string>
+    <string name="send_failure_mms_data_disabled">Mobile data is off. Picture and group messages need mobile data</string>
+    <string name="send_failure_mms_invalid_apn">The MMS access point (APN) settings are invalid</string>
+    <string name="send_failure_mms_unable_to_connect">Couldn\'t connect to the carrier\'s MMS server</string>
+    <string name="send_failure_mms_http_failure">The carrier\'s MMS server returned an error</string>
+    <string name="send_failure_mms_io_error">The connection failed while sending</string>
+    <string name="send_failure_mms_configuration">MMS isn\'t set up correctly for this carrier</string>
+    <string name="send_failure_sim_unavailable">The SIM for this message isn\'t available</string>
     <string name="compose_attach_cd">Add an attachment</string>
     <string name="compose_attach_file_cd">Attach any file</string>
     <string name="compose_gallery_cd">Attach a photo</string>
@@ -191,6 +221,7 @@
     <string name="message_status_sending">Sending…</string>
     <string name="message_status_delivered">Delivered %s</string>
     <string name="message_status_failed">Failed to send. Tap to try again</string>
+    <string name="message_status_failed_reason">Not sent: %s. Tap to try again</string>
     <string name="message_status_sim">SIM %1$d</string>
     <string name="message_body_too_long_to_display">⚠ Message is long. Copy or Save for the full text</string>
 
