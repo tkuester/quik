@@ -452,6 +452,9 @@ open class MessageRepositoryImpl @Inject constructor(
 
         val parts = mutableListOf<com.google.android.mms.MMSPart>()
 
+        // set if the images can't be made small enough for the size limit
+        var attachmentsTooLarge = false
+
         if (attachments.isNotEmpty()) {
             Timber.v("has attachments")
             val smsManager = subId.takeIf { it != -1 }
@@ -512,18 +515,20 @@ open class MessageRepositoryImpl @Inject constructor(
             val imageByteCount = imageBytesByAttachment.values.sumOf { it.size }
             if (imageByteCount > remainingBytes) {
                 imageBytesByAttachment.forEach { (attachment, originalBytes) ->
-                    val uri = attachment.uri
                     val maxBytes = originalBytes.size / imageByteCount.toFloat() * remainingBytes
 
-                    // Get the image dimensions
+                    // Get the dimensions of the image we have. it's already scaled to the max
+                    // width/height and rotated, unlike the source file, so the new sizes below
+                    // are actually smaller than it
                     val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                    BitmapFactory.decodeStream(
-                        context.contentResolver.openInputStream(uri),
-                        null,
-                        options
-                    )
+                    BitmapFactory.decodeByteArray(originalBytes, 0, originalBytes.size, options)
                     val width = options.outWidth
                     val height = options.outHeight
+                    if ((width <= 0) || (height <= 0)) {
+                        Timber.w("Couldn't read the size of the scaled image")
+                        attachmentsTooLarge = true
+                        return@forEach
+                    }
                     val aspectRatio = width.toFloat() / height.toFloat()
 
                     var attempts = 0
@@ -539,6 +544,7 @@ open class MessageRepositoryImpl @Inject constructor(
                                     originalBytes.size / 1024
                                 }Kb to ${maxBytes.toInt() / 1024}Kb"
                             )
+                            attachmentsTooLarge = true
                             return@forEach
                         }
 
@@ -613,6 +619,14 @@ open class MessageRepositoryImpl @Inject constructor(
         }
 
         Timber.v("created message id ${message.id} from uri $messageUri")
+
+        // the carrier would reject a message over the size limit, so don't send it. keep it as a
+        // failed message so the user can see what happened, and their text isn't lost
+        if (attachmentsTooLarge) {
+            Timber.w("attachments too large, not sending message id ${message.id}")
+            markFailed(message.id, Message.ERROR_ATTACHMENT_TOO_LARGE)
+            return listOf(message)
+        }
 
         if (delayMs > 0) {  // if delaying
             val sendTime = (now() + delayMs)

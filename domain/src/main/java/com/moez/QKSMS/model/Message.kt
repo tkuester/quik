@@ -33,6 +33,12 @@ open class Message : RealmObject() {
     companion object {
         const val TYPE_SMS = "sms"
         const val TYPE_MMS = "mms"
+
+        /**
+         * [errorCode] for a message that wasn't sent because its attachments couldn't be made
+         * small enough. Negative so it can't clash with the radio's result codes
+         */
+        const val ERROR_ATTACHMENT_TOO_LARGE = -1001
     }
 
     enum class AttachmentType { TEXT, IMAGE, VIDEO, AUDIO, SLIDESHOW, NOT_LOADED }
