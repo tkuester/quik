@@ -24,6 +24,8 @@ import javax.inject.Singleton
 @Singleton
 class ActiveConversationManagerImpl @Inject constructor() : ActiveConversationManager {
 
+    // set on the main thread, read from background threads (receivers, workers)
+    @Volatile
     private var threadId: Long? = null
 
     override fun setActiveConversation(threadId: Long?) {

@@ -43,6 +43,7 @@ import dev.octoshrimpy.quik.common.util.extensions.toPerson
 import dev.octoshrimpy.quik.extensions.isImage
 import dev.octoshrimpy.quik.feature.compose.ComposeActivity
 import dev.octoshrimpy.quik.feature.qkreply.QkReplyActivity
+import dev.octoshrimpy.quik.manager.ActiveConversationManager
 import dev.octoshrimpy.quik.manager.PermissionManager
 import dev.octoshrimpy.quik.manager.ShortcutManager
 import dev.octoshrimpy.quik.mapper.CursorToPartImpl
@@ -74,7 +75,8 @@ class NotificationManagerImpl @Inject constructor(
     private val permissions: PermissionManager,
     private val phoneNumberUtils: PhoneNumberUtils,
     private val contactRepo: ContactRepository,
-    private val shortcutManager: ShortcutManager
+    private val shortcutManager: ShortcutManager,
+    private val activeConversationManager: ActiveConversationManager
 ) : dev.octoshrimpy.quik.manager.NotificationManager {
 
     companion object {
@@ -402,6 +404,13 @@ class NotificationManagerImpl @Inject constructor(
         val message = messageRepo.getMessage(msgId)
 
         if (message == null || !message.isFailedMessage()) {
+            return
+        }
+
+        // the user is looking at the conversation, where the message already shows as failed.
+        // they get the notification if they've left it, and tapping it brings them back
+        if (activeConversationManager.getActiveConversation() == message.threadId) {
+            Timber.v("conversation ${message.threadId} is open, not notifying failure")
             return
         }
 
