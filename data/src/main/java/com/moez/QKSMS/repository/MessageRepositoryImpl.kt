@@ -676,14 +676,36 @@ open class MessageRepositoryImpl @Inject constructor(
                     else null
 
                 // use values from os provider to resend the message, except subId
-                if (!QkTransaction.sendMessage(context, message.getUri(), sentIntent, deliveryIntent))
+                val handedOff = try {
+                    QkTransaction.sendMessage(context, message.getUri(), sentIntent, deliveryIntent)
+                } catch (e: Exception) {
+                    Timber.e(e, "sending message id ${message.id} threw")
+                    false
+                }
+
+                // if the message never reached the radio, no sent callback will come. report the
+                // failure ourselves, so it doesn't stay "sending" forever
+                if (!handedOff) {
                     Timber.e("message id ${message.id} not sent by smsmms")
+                    reportSendFailure(sentIntent)
+                }
             }
 
             retVal.add(message)
         }
 
         return retVal
+    }
+
+    /**
+     * Delivers a failure to [MessageSentReceiver] the same way the radio would, so the message is
+     * marked failed and the user is notified by the same code path. Sent as an ordered broadcast
+     * because that's how the receiver gets a result code
+     */
+    private fun reportSendFailure(sentIntent: Intent) {
+        context.sendOrderedBroadcast(
+            sentIntent, null, null, null, SmsManager.RESULT_ERROR_GENERIC_FAILURE, null, null
+        )
     }
 
     override fun sendMessage(messageId: Long) =

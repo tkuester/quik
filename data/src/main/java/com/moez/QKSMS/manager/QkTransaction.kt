@@ -349,7 +349,9 @@ object QkTransaction {
                 address, null, parts, sPI, dPI.ifEmpty { null }
             )
         } catch (e: Exception) {
+            // the radio never got the message, so no sent callback will come
             Timber.e(e, "send sms exception")
+            return false
         }
 
         return true
