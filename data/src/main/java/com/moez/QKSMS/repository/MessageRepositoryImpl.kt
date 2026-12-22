@@ -919,12 +919,19 @@ open class MessageRepositoryImpl @Inject constructor(
     : Message {
         val threadId = TelephonyCompat.getOrCreateThreadId(context, address)
 
+        // a message that arrives in the conversation on screen is read already. the provider must
+        // say so too: anything that syncs the message from it later (eg. another app touching it)
+        // would otherwise make it unread again, and notify for it while the conversation is open
+        val read = activeConversationManager.getActiveConversation() == threadId
+
         // insert the message to the native content provider
         val values = contentValuesOf(
             Sms.ADDRESS to address,
             Sms.BODY to body,
             Sms.DATE_SENT to sentTime,
-            Sms.THREAD_ID to threadId
+            Sms.THREAD_ID to threadId,
+            Sms.READ to if (read) 1 else 0,
+            Sms.SEEN to if (read) 1 else 0
         )
 
         if (prefs.canUseSubId.get())
@@ -949,7 +956,8 @@ open class MessageRepositoryImpl @Inject constructor(
             contentId = providerContentId
             boxId = Sms.MESSAGE_TYPE_INBOX
             type = TYPE_SMS
-            read = (activeConversationManager.getActiveConversation() == threadId)
+            this.read = read
+            seen = read
         }
 
         Realm.getDefaultInstance().use { realm ->
