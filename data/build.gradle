@@ -70,7 +70,8 @@ dependencies {
     androidTestImplementation "org.mockito:mockito-android:$mockito_version"
     testImplementation "androidx.test:runner:$androidx_testrunner_version"
     testImplementation "junit:junit:$junit_version"
-    testImplementation "org.mockito:mockito-core:$mockito_version"
+    // inline: the receive workers use static methods and final classes, which core can't mock
+    testImplementation "org.mockito:mockito-inline:$mockito_inline_version"
 
     // coroutines
     implementation "org.jetbrains.kotlinx:kotlinx-coroutines-core:$coroutines_version"

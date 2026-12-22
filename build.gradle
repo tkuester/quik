@@ -21,6 +21,7 @@ buildscript {
     ext.lifecycle_version = '2.1.0'
     ext.material_version = '1.0.0'
     ext.mockito_version = '2.18.3'
+    ext.mockito_inline_version = '4.11.0'
     ext.moshi_version = '1.8.0'
     ext.okhttp3_version = '4.10.0'
     ext.realm_version = '10.19.0'
