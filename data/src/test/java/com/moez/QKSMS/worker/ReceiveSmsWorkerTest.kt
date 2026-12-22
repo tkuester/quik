@@ -13,7 +13,7 @@ class ReceiveSmsWorkerTest {
     private val fixture = ReceiveWorkerFixture()
 
     private val lookUp = listOf("messages.getMessage(1)", "blocking.shouldBlock(+14155551234)")
-    private val markBlocked = listOf("messages.markRead([42])", "conversations.markBlocked([42], 3, spam)")
+    private val markBlocked = listOf("conversations.markBlocked([42], 3, spam)", "messages.markRead([42])")
     private val checkFilters = listOf("filters.isBlocked(hello, +14155551234, contacts)")
     private val deleteMessage = listOf("messages.deleteMessages([1])")
     private val updateConversation = listOf(
@@ -51,7 +51,7 @@ class ReceiveSmsWorkerTest {
     @Test
     fun blockedSenderIsMarkedBlockedAndNotAnnounced() {
         fixture.action = Action.Block("spam")
-        check(Result.success(), lookUp + markBlocked + checkFilters + updateConversation + closeRealms)
+        check(Result.success(), lookUp + checkFilters + updateConversation + markBlocked + closeRealms)
     }
 
     @Test
@@ -71,15 +71,16 @@ class ReceiveSmsWorkerTest {
     fun unblockedSenderIsUnblockedAndAnnounced() {
         fixture.action = Action.Unblock
         fixture.conversation!!.blocked = true
-        check(Result.success(), lookUp + "conversations.markUnblocked(42)" + checkFilters +
-                updateConversation + announce + closeRealms)
+        check(Result.success(), lookUp + checkFilters + updateConversation +
+                "conversations.markUnblocked(42)" + announce + closeRealms)
     }
 
     @Test
     fun conversationBlockedInTheAppIsNotAnnounced() {
         fixture.conversation!!.blocked = true
         fixture.conversation!!.archived = true
-        check(Result.success(), lookUp + checkFilters + updateConversation + closeRealms)
+        check(Result.success(),
+            lookUp + checkFilters + updateConversation + "messages.markRead([42])" + closeRealms)
     }
 
     @Test
@@ -89,10 +90,10 @@ class ReceiveSmsWorkerTest {
     }
 
     @Test
-    fun blockedSenderMatchingAFilterIsBlockedThenDeleted() {
+    fun blockedSenderMatchingAFilterIsDeleted() {
         fixture.action = Action.Block("spam")
         fixture.matchesFilter = true
-        check(Result.success(), lookUp + markBlocked + checkFilters + deleteMessage + closeRealms)
+        check(Result.success(), lookUp + checkFilters + deleteMessage + closeRealms)
     }
 
     @Test

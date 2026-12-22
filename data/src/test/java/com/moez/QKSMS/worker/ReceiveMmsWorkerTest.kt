@@ -28,7 +28,7 @@ class ReceiveMmsWorkerTest {
     )
     private val askBlocking = listOf("blocking.shouldBlock(+14155551234)")
     private val markRead = listOf("messages.markRead([42])")
-    private val markBlocked = markRead + "conversations.markBlocked([42], 3, spam)"
+    private val markBlocked = listOf("conversations.markBlocked([42], 3, spam)") + markRead
     private val checkFilters = listOf("filters.isBlocked(hello, +14155551234, contacts)")
     private val deleteMessage = listOf("messages.deleteMessages([1])")
     private val updateConversation = listOf(
@@ -79,8 +79,8 @@ class ReceiveMmsWorkerTest {
     @Test
     fun blockedSenderIsMarkedBlockedAndNotAnnounced() {
         fixture.action = Action.Block("spam")
-        check(Result.success(), lookUp + askBlocking + markBlocked +
-                checkFilters + updateConversation + closeRealms)
+        check(Result.success(), lookUp + askBlocking + checkFilters + updateConversation +
+                markBlocked + closeRealms)
     }
 
     @Test
@@ -94,25 +94,41 @@ class ReceiveMmsWorkerTest {
     fun unblockedSenderIsUnblockedAndAnnounced() {
         fixture.action = Action.Unblock
         fixture.conversation!!.blocked = true
-        check(Result.success(), lookUp + askBlocking + "conversations.markUnblocked(42)" +
-                checkFilters + updateConversation + announce + closeRealms)
+        check(Result.success(), lookUp + askBlocking + checkFilters + updateConversation +
+                "conversations.markUnblocked(42)" + announce + closeRealms)
     }
 
     @Test
-    fun blockedMemberBlocksTheWholeGroup() {
+    fun blockedMemberIsNotAnnouncedButGroupIsNotBlocked() {
         fixture.conversation = fixture.conversationWith(ReceiveWorkerFixture.ADDRESS, "+14155550000")
         fixture.action = Action.Block("spam")
-        check(Result.success(), lookUp + askBlocking + markBlocked +
-                checkFilters + updateConversation + closeRealms)
+        check(Result.success(),
+            lookUp + askBlocking + checkFilters + updateConversation + closeRealms)
     }
 
     @Test
-    fun memberWhoIsNotBlockedUnblocksTheWholeGroup() {
+    fun memberWhoIsNotBlockedDoesNotUnblockGroup() {
         fixture.conversation = fixture.conversationWith(ReceiveWorkerFixture.ADDRESS, "+14155550000")
         fixture.conversation!!.blocked = true
         fixture.action = Action.Unblock
-        check(Result.success(), lookUp + askBlocking + "conversations.markUnblocked(42)" +
-                checkFilters + updateConversation + announce + closeRealms)
+        check(Result.success(), lookUp + askBlocking + checkFilters + updateConversation +
+                markRead + closeRealms)
+    }
+
+    @Test
+    fun blockedMemberIsDeletedWhenDropIsOn() {
+        fixture.conversation = fixture.conversationWith(ReceiveWorkerFixture.ADDRESS, "+14155550000")
+        fixture.action = Action.Block("spam")
+        fixture.dropBlocked = true
+        check(Result.success(), lookUp + askBlocking + deleteMessage + closeRealms)
+    }
+
+    @Test
+    fun announcesOtherMembersOfGroup() {
+        fixture.conversation = fixture.conversationWith(ReceiveWorkerFixture.ADDRESS, "+14155550000")
+        fixture.action = Action.Unblock
+        check(Result.success(), lookUp + askBlocking + checkFilters + updateConversation +
+                announce + closeRealms)
     }
 
     @Test

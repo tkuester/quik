@@ -74,22 +74,6 @@ class ReceivedMessageHandler @Inject constructor(
             return Outcome.DELETED
         }
 
-        when (action) {
-            is BlockingClient.Action.Block -> {
-                messageRepo.markRead(listOf(message.threadId))
-                conversationRepo.markBlocked(
-                    listOf(message.threadId),
-                    prefs.blockingManager.get(),
-                    action.reason
-                )
-            }
-
-            is BlockingClient.Action.Unblock ->
-                conversationRepo.markUnblocked(message.threadId)
-
-            is BlockingClient.Action.DoNothing -> Unit
-        }
-
         if (filterRepo.isBlocked(message.getText(), message.address, contactRepo)) {
             messageRepo.deleteMessages(listOf(message.id))
             return Outcome.DELETED
@@ -99,11 +83,48 @@ class ReceivedMessageHandler @Inject constructor(
         val conversation = conversationRepo.getOrCreateConversation(message.threadId)
             ?: return Outcome.NO_CONVERSATION
 
-        if (conversation.blocked)
+        if (isBlocked(conversation, action)) {
+            messageRepo.markRead(listOf(conversation.id))
+            return Outcome.HIDDEN
+        }
+
+        // someone who's blocked wrote in a group that isn't. their message is there to read, but
+        // isn't worth an alert. it stays unread, as marking it read would do that to the whole group
+        if (action is BlockingClient.Action.Block)
             return Outcome.HIDDEN
 
         announce(conversation)
         return Outcome.ANNOUNCED
+    }
+
+    /**
+     * Whether the conversation is blocked, after bringing it in line with whether its sender is.
+     *
+     * A group is only blocked or unblocked by the user, never because of who wrote in it
+     */
+    private fun isBlocked(conversation: Conversation, action: BlockingClient.Action): Boolean {
+        val isGroup = conversation.recipients.size > 1
+        if (isGroup)
+            return conversation.blocked
+
+        return when (action) {
+            is BlockingClient.Action.Block -> {
+                conversationRepo.markBlocked(
+                    listOf(conversation.id),
+                    prefs.blockingManager.get(),
+                    action.reason
+                )
+                true
+            }
+
+            is BlockingClient.Action.Unblock -> {
+                if (conversation.blocked)
+                    conversationRepo.markUnblocked(conversation.id)
+                false
+            }
+
+            is BlockingClient.Action.DoNothing -> conversation.blocked
+        }
     }
 
     private fun announce(conversation: Conversation) {
