@@ -88,6 +88,7 @@ import io.reactivex.schedulers.Schedulers
 import dev.octoshrimpy.quik.databinding.ComposeActivityBinding
 import io.reactivex.subjects.PublishSubject
 import io.reactivex.subjects.Subject
+import java.lang.ref.WeakReference
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
@@ -97,6 +98,11 @@ import javax.inject.Inject
 
 
 class ComposeActivity : QkThemedActivity(), ComposeView {
+
+    companion object {
+        // the newest compose screen, so the next one can close it
+        private var latest: WeakReference<ComposeActivity>? = null
+    }
 
     @Inject lateinit var composeAttachmentAdapter: ComposeAttachmentAdapter
     @Inject lateinit var chipsAdapter: ChipsAdapter
@@ -217,6 +223,16 @@ class ComposeActivity : QkThemedActivity(), ComposeView {
     override fun onCreate(savedInstanceState: Bundle?) {
         AndroidInjection.inject(this)
         super.onCreate(savedInstanceState)
+
+        // Only one compose screen at a time: opening a conversation (from another app, a shortcut,
+        // or the same one again) otherwise stacked another copy on top of the one already open,
+        // each with its own messages and images, and one more press of back to get out. Everything
+        // a compose screen shows comes from the intent it was created with, so close the old one
+        // rather than reuse it. Its draft was saved when it paused. One already destroyed was
+        // recreated (eg. rotated) as this one, and finishing it would close this
+        latest?.get()?.takeIf { it !== this && !it.isFinishing && !it.isDestroyed }?.finish()
+        latest = WeakReference(this)
+
         binding = ComposeActivityBinding.inflate(layoutInflater)
         setContentView(binding.root)
         showBackButton(true)
