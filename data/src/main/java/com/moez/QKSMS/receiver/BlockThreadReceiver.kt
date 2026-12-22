@@ -44,6 +44,9 @@ class BlockThreadReceiver : BroadcastReceiver() {
 
         Timber.v("received")
 
+        // must be called before onReceive returns. later it gives null
+        val pendingResult = goAsync()
+
         val threadId = intent.getLongExtra("threadId", 0)
 
         blockingClient
@@ -61,11 +64,11 @@ class BlockThreadReceiver : BroadcastReceiver() {
             )
             .subscribe(
                 {
-                    goAsync().finish()
+                    pendingResult.finish()
                 },
                 { error ->
-                    Timber.e("BlockThreadReceiver", "blocking failed")
-                    goAsync().finish()
+                    Timber.e(error, "blocking failed")
+                    pendingResult.finish()
                 }
             )
     }
