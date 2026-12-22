@@ -158,8 +158,8 @@ class ReceiveMmsWorkerTest {
     // an SMS worker throws instead, which WorkManager also counts as a failure
     @Test
     fun failsWhenSomethingThrows() {
-        fixture.blockingError = IllegalStateException("blocking client broke")
-        check(failure, lookUp + askBlocking + closeRealms)
+        fixture.loadError = IllegalStateException("database broke")
+        check(failure, persist + respondToMmsc + "sync.syncMessage(uri, 0)" + closeRealms)
     }
 
     @Test

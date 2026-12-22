@@ -29,7 +29,9 @@ import dev.octoshrimpy.quik.repository.ConversationRepository
 import dev.octoshrimpy.quik.repository.MessageContentFilterRepository
 import dev.octoshrimpy.quik.repository.MessageRepository
 import dev.octoshrimpy.quik.util.Preferences
+import io.reactivex.Single
 import timber.log.Timber
+import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 
 /**
@@ -47,6 +49,11 @@ class ReceivedMessageHandler @Inject constructor(
     private val shortcutManager: ShortcutManager,
     private val updateBadge: UpdateBadge
 ) {
+
+    private companion object {
+        // the lookup may be done by another app, which may not answer
+        const val LOOKUP_TIMEOUT_SECONDS = 10L
+    }
 
     enum class Outcome {
         /** The user was told about the message */
@@ -66,7 +73,7 @@ class ReceivedMessageHandler @Inject constructor(
         process(message).also { outcome -> Timber.v("received message: $outcome") }
 
     private fun process(message: Message): Outcome {
-        val action = blockingClient.shouldBlock(message.address).blockingGet()
+        val action = lookUpSender(message)
         Timber.v("block=$action")
 
         if (action is BlockingClient.Action.Block && prefs.drop.get()) {
@@ -74,7 +81,7 @@ class ReceivedMessageHandler @Inject constructor(
             return Outcome.DELETED
         }
 
-        if (filterRepo.isBlocked(message.getText(), message.address, contactRepo)) {
+        if (matchesFilter(message)) {
             messageRepo.deleteMessages(listOf(message.id))
             return Outcome.DELETED
         }
@@ -96,6 +103,24 @@ class ReceivedMessageHandler @Inject constructor(
         announce(conversation)
         return Outcome.ANNOUNCED
     }
+
+    // if we can't tell whether a message is unwanted, the user should hear about it. so when one of
+    // these two fails, carry on as if it had nothing to say
+
+    private fun lookUpSender(message: Message): BlockingClient.Action =
+        Single.defer { blockingClient.shouldBlock(message.address) }
+            .timeout(LOOKUP_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+            .doOnError { error -> Timber.e(error, "couldn't look up whether sender is blocked") }
+            .onErrorReturnItem(BlockingClient.Action.DoNothing)
+            .blockingGet()
+
+    private fun matchesFilter(message: Message): Boolean =
+        try {
+            filterRepo.isBlocked(message.getText(), message.address, contactRepo)
+        } catch (e: Exception) {
+            Timber.e(e, "couldn't check content filters")
+            false
+        }
 
     /**
      * Whether the conversation is blocked, after bringing it in line with whether its sender is.

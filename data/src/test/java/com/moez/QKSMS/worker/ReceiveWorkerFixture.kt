@@ -27,6 +27,7 @@ import dev.octoshrimpy.quik.repository.MessageRepository
 import dev.octoshrimpy.quik.repository.ScheduledMessageRepository
 import dev.octoshrimpy.quik.repository.SyncRepository
 import dev.octoshrimpy.quik.util.Preferences
+import io.reactivex.Scheduler
 import io.reactivex.Single
 import io.reactivex.android.plugins.RxAndroidPlugins
 import io.reactivex.plugins.RxJavaPlugins
@@ -69,13 +70,20 @@ class ReceiveWorkerFixture {
     }
     var conversation: Conversation? = conversationWith(ADDRESS)
     var action: BlockingClient.Action = BlockingClient.Action.DoNothing
-    var blockingError: RuntimeException? = null
+    var blockingAnswer: () -> Single<BlockingClient.Action> = { Single.just(action) }
     var dropBlocked = false
     var matchesFilter = false
+    var filterError: RuntimeException? = null
+    var loadError: RuntimeException? = null
     var activeConversation: Long? = null
     var mmsPersisted = true
 
+    var computation: Scheduler? = null
+    @Volatile var finished = false
+
     val calls = mutableListOf<String>()
+
+    private fun loadMessage(): Message? = loadError?.let { throw it } ?: message
 
     fun conversationWith(vararg addresses: String) = Conversation(
         id = THREAD_ID,
@@ -87,7 +95,7 @@ class ReceiveWorkerFixture {
     val scheduledMessageRepo: ScheduledMessageRepository = mock(ScheduledMessageRepository::class.java)
 
     val messageRepo = recording<MessageRepository>("messages") { call ->
-        if (call.method.name == "getMessage") message else null
+        if (call.method.name == "getMessage") loadMessage() else null
     }
 
     val conversationRepo = recording<ConversationRepository>("conversations") { call ->
@@ -101,13 +109,13 @@ class ReceiveWorkerFixture {
         }
     }
 
-    val blockingClient = recording<BlockingClient>("blocking") {
-        blockingError?.let { throw it }
-        Single.just(action)
-    }
+    val blockingClient = recording<BlockingClient>("blocking") { blockingAnswer() }
 
-    val filterRepo = recording<MessageContentFilterRepository>("filters") { matchesFilter }
-    val syncRepo = recording<SyncRepository>("sync") { message }
+    val filterRepo = recording<MessageContentFilterRepository>("filters") {
+        filterError?.let { throw it }
+        matchesFilter
+    }
+    val syncRepo = recording<SyncRepository>("sync") { loadMessage() }
     val activeConversationManager = recording<ActiveConversationManager>("active") { activeConversation }
     val notificationManager = recording<NotificationManager>("notifications")
     val shortcutManager = recording<ShortcutManager>("shortcuts")
@@ -183,6 +191,7 @@ class ReceiveWorkerFixture {
         `when`(prefs.blockingManager).thenReturn(blockingManager)
 
         RxJavaPlugins.setIoSchedulerHandler { Schedulers.trampoline() }
+        computation?.let { RxJavaPlugins.setComputationSchedulerHandler { _ -> it } }
         RxAndroidPlugins.setInitMainThreadSchedulerHandler { Schedulers.trampoline() }
         RxAndroidPlugins.setMainThreadSchedulerHandler { Schedulers.trampoline() }
 
@@ -202,6 +211,7 @@ class ReceiveWorkerFixture {
                 if (call.method.name == "getDefaultConfiguration") config else realm
             }.use { block() }
         } finally {
+            finished = true
             RxJavaPlugins.reset()
             RxAndroidPlugins.reset()
         }

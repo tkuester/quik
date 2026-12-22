@@ -3,10 +3,13 @@ package dev.octoshrimpy.quik.worker
 import androidx.work.Data
 import androidx.work.ListenableWorker.Result
 import dev.octoshrimpy.quik.blocking.BlockingClient.Action
+import io.reactivex.Single
+import io.reactivex.schedulers.TestScheduler
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame
 import org.junit.Assert.fail
 import org.junit.Test
+import java.util.concurrent.TimeUnit
 
 class ReceiveSmsWorkerTest {
 
@@ -114,15 +117,59 @@ class ReceiveSmsWorkerTest {
 
     @Test
     fun closesRealmsWhenSomethingThrows() {
-        val error = IllegalStateException("blocking client broke")
-        fixture.blockingError = error
+        val error = IllegalStateException("database broke")
+        fixture.loadError = error
         try {
             fixture.runSms(fixture.smsInput())
             fail("should have thrown")
         } catch (e: IllegalStateException) {
             assertSame(error, e)
         }
-        assertEquals(lookUp + closeRealms, fixture.calls)
+        assertEquals(listOf("messages.getMessage(1)") + closeRealms, fixture.calls)
+    }
+
+    @Test
+    fun announcesWhenBlockingClientThrows() {
+        fixture.blockingAnswer = { throw IllegalStateException("blocking app broke") }
+        check(Result.success(), lookUp + checkFilters + updateConversation + announce + closeRealms)
+    }
+
+    @Test
+    fun announcesWhenBlockingClientReturnsError() {
+        fixture.blockingAnswer = { Single.error(IllegalStateException("blocking app broke")) }
+        check(Result.success(), lookUp + checkFilters + updateConversation + announce + closeRealms)
+    }
+
+    @Test(timeout = 5000)
+    fun announcesWhenBlockingClientDoesNotAnswer() {
+        val clock = TestScheduler()
+        fixture.computation = clock
+        fixture.blockingAnswer = {
+            // once the worker is waiting for it
+            Single.never<Action>().doOnSubscribe {
+                Thread {
+                    while (!fixture.finished) {
+                        clock.advanceTimeBy(1, TimeUnit.SECONDS)
+                        Thread.sleep(1)
+                    }
+                }.start()
+            }
+        }
+        check(Result.success(), lookUp + checkFilters + updateConversation + announce + closeRealms)
+    }
+
+    @Test
+    fun conversationStaysBlockedWhenBlockingClientFails() {
+        fixture.conversation!!.blocked = true
+        fixture.blockingAnswer = { Single.error(IllegalStateException("blocking app broke")) }
+        check(Result.success(),
+            lookUp + checkFilters + updateConversation + "messages.markRead([42])" + closeRealms)
+    }
+
+    @Test
+    fun announcesWhenFiltersFail() {
+        fixture.filterError = IllegalStateException("filters broke")
+        check(Result.success(), lookUp + checkFilters + updateConversation + announce + closeRealms)
     }
 
 }

@@ -20,6 +20,7 @@ package dev.octoshrimpy.quik.repository
 
 import dev.octoshrimpy.quik.model.MessageContentFilter
 import dev.octoshrimpy.quik.model.MessageContentFilterData
+import dev.octoshrimpy.quik.util.tryOrNull
 import io.realm.Realm
 import io.realm.RealmResults
 import javax.inject.Inject
@@ -57,17 +58,7 @@ class MessageContentFilterRepositoryImpl @Inject constructor() : MessageContentF
             realm.where(MessageContentFilter::class.java)
                 .findAll()
                 .any { filter ->
-                    if (isContact && !filter.includeContacts) {
-                        false
-                    } else if (filter.isRegex) {
-                        Regex(filter.value).matches(messageBody)
-                    } else if (filter.caseSensitive) {
-                        val regexp = "[\\s\\S]*\\b" + Regex.escape(filter.value) + "\\b[\\s\\S]*"
-                        Regex(regexp).matches(messageBody)
-                    } else {
-                        val regexp = "[\\s\\S]*\\b" + Regex.escape(filter.value.lowercase()) + "\\b[\\s\\S]*"
-                        Regex(regexp).matches(messageBody.lowercase())
-                    }
+                    (!isContact || filter.includeContacts) && filter.matches(messageBody)
                 }
         }
     }
@@ -84,3 +75,13 @@ class MessageContentFilterRepositoryImpl @Inject constructor() : MessageContentF
     }
 
 }
+
+internal fun MessageContentFilter.matches(messageBody: String): Boolean = when {
+    // the user wrote this one, so it may not be valid. that mustn't stop the others from working
+    isRegex -> tryOrNull(true) { Regex(value).matches(messageBody) } ?: false
+    caseSensitive -> containsWords(messageBody, value)
+    else -> containsWords(messageBody.lowercase(), value.lowercase())
+}
+
+private fun containsWords(text: String, words: String) =
+    Regex("[\\s\\S]*\\b" + Regex.escape(words) + "\\b[\\s\\S]*").matches(text)
