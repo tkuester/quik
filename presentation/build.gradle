@@ -21,6 +21,31 @@ apply plugin: 'realm-android' // Realm needs to be before Kotlin or the build wi
 apply plugin: 'kotlin-android'
 apply plugin: 'kotlin-kapt'
 
+// An official release is built from a version tag with no changes, and shows the plain version.
+// Any other build adds the commit it came from (and "-dirty" if files were changed), eg.
+// "4.3.7-debug+66039e5-dirty", so a version in a bug report or on a test phone says what code it is
+def buildCommitSuffix = { ->
+    def git = { List<String> args ->
+        try {
+            def process = (['git'] + args).execute(null, rootDir)
+            def output = process.text.trim()
+            process.waitFor()
+            process.exitValue() == 0 ? output : null
+        } catch (ignored) {
+            null // no git, eg. built from a source archive
+        }
+    }
+
+    def hash = git(['rev-parse', '--short', 'HEAD'])
+    if (hash == null) return ''
+
+    def changes = git(['status', '--porcelain', '--untracked-files=no'])
+    def onTag = git(['describe', '--tags', '--exact-match', 'HEAD']) != null
+    if (onTag && changes == '') return ''
+
+    return "+${hash}${changes ? '-dirty' : ''}"
+}()
+
 android {
     compileSdk 34
 
@@ -64,10 +89,11 @@ android {
             shrinkResources true
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
             signingConfig signingConfigs.release
+            versionNameSuffix buildCommitSuffix
         }
         debug {
             applicationIdSuffix ".debug"
-            versionNameSuffix "-debug"
+            versionNameSuffix "-debug${buildCommitSuffix}"
             resValue("string", "app_name", "QUIK-Debug")
             resValue("string", "application_id", defaultConfig.applicationId)
             signingConfig signingConfigs.debug
@@ -79,6 +105,7 @@ android {
             signingConfig signingConfigs.release
             matchingFallbacks = ['release']
             applicationIdSuffix ".fdroid"
+            versionNameSuffix buildCommitSuffix
         }
     }
 
