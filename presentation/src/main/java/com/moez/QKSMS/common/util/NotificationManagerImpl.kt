@@ -194,15 +194,14 @@ class NotificationManagerImpl @Inject constructor(
                 .setWhen(conversation.lastMessage?.date ?: System.currentTimeMillis())
                 .setVibrate(if (prefs.vibration(threadId).get()) VIBRATE_PATTERN else longArrayOf(0))
 
-        // if preference set to silence notifications if no recipients in contacts
-        if (prefs.silentNotContact.get() && run {
+        // if preference set to silence notifications if no recipients in contacts. A recipient
+        // contact sync matched to a contact is one, so only look through the contacts otherwise
+        if (prefs.silentNotContact.get() && conversation.recipients.none { it.contact != null } && run {
             val msgRecipientNumbers = conversation.recipients.map { it.address }
 
             // true if any message recipients are in device's contacts
             !contactRepo
-                .getUnmanagedAllContacts()
-                .flatMap { it.numbers }
-                .map { it.address }
+                .getContactAddresses()
                 .any { contactNumber ->
                     // loose on purpose: getting this wrong only decides whether the notification
                     // makes a sound, and silencing a real contact is worse than not silencing

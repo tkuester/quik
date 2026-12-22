@@ -33,7 +33,8 @@ interface ContactRepository {
 
     fun getUnmanagedContact(lookupKey: String): Contact?
 
-    fun getUnmanagedAllContacts(): List<Contact>
+    /** Every phone number of every contact, as stored */
+    fun getContactAddresses(): List<String>
 
     fun getUnmanagedContacts(starred: Boolean = false): Observable<List<Contact>>
 

@@ -82,14 +82,14 @@ class ContactRepositoryImpl @Inject constructor(
         }
     }
 
-    override fun getUnmanagedAllContacts(): List<Contact> {
-        val realm = Realm.getDefaultInstance()
-
-        return realm
-            .where(Contact::class.java)
-            .findAll()
-            .map { realm.copyFromRealm(it) }
-    }
+    override fun getContactAddresses(): List<String> =
+        Realm.getDefaultInstance().use { realm ->
+            // through the contacts, not the PhoneNumber table: deleting a contact leaves its
+            // numbers behind there
+            realm.where(Contact::class.java)
+                .findAll()
+                .flatMap { contact -> contact.numbers.map { number -> number.address } }
+        }
 
     override fun getUnmanagedContacts(starred: Boolean): Observable<List<Contact>> {
         val realm = Realm.getDefaultInstance()
