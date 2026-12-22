@@ -22,16 +22,10 @@ import android.content.Context
 import androidx.work.ForegroundInfo
 import androidx.work.Worker
 import androidx.work.WorkerParameters
-import dev.octoshrimpy.quik.blocking.BlockingClient
 import dev.octoshrimpy.quik.extensions.closeThreadRealms
-import dev.octoshrimpy.quik.interactor.UpdateBadge
 import dev.octoshrimpy.quik.manager.NotificationManager
-import dev.octoshrimpy.quik.manager.ShortcutManager
-import dev.octoshrimpy.quik.repository.ContactRepository
-import dev.octoshrimpy.quik.repository.ConversationRepository
-import dev.octoshrimpy.quik.repository.MessageContentFilterRepository
 import dev.octoshrimpy.quik.repository.MessageRepository
-import dev.octoshrimpy.quik.util.Preferences
+import dev.octoshrimpy.quik.worker.ReceivedMessageHandler.Outcome
 import timber.log.Timber
 import javax.inject.Inject
 
@@ -41,15 +35,9 @@ class ReceiveSmsWorker(appContext: Context, workerParams: WorkerParameters)
         const val INPUT_DATA_KEY_MESSAGE_ID = "messageId"
     }
 
-    @Inject lateinit var conversationRepo: ConversationRepository
-    @Inject lateinit var blockingClient: BlockingClient
-    @Inject lateinit var prefs: Preferences
     @Inject lateinit var messageRepo: MessageRepository
     @Inject lateinit var notificationManager: NotificationManager
-    @Inject lateinit var updateBadge: UpdateBadge
-    @Inject lateinit var shortcutManager: ShortcutManager
-    @Inject lateinit var filterRepo: MessageContentFilterRepository
-    @Inject lateinit var contactsRepo: ContactRepository
+    @Inject lateinit var receivedMessageHandler: ReceivedMessageHandler
 
     override fun doWork(): Result =
         try {
@@ -70,74 +58,10 @@ class ReceiveSmsWorker(appContext: Context, workerParams: WorkerParameters)
 
         val message = messageRepo.getMessage(messageId) ?: return Result.failure(inputData)
 
-        val action = blockingClient.shouldBlock(message.address).blockingGet()
-
-        when {
-            ((action is BlockingClient.Action.Block) && prefs.drop.get()) -> {
-                // blocked and 'drop blocked' remove from db and don't continue
-                Timber.v("address is blocked and drop blocked is on. dropped")
-                messageRepo.deleteMessages(listOf(message.id))
-                return Result.success()
-            }
-
-            action is BlockingClient.Action.Block -> {
-                // blocked
-                Timber.v("address is blocked")
-                messageRepo.markRead(listOf(message.threadId))
-                conversationRepo.markBlocked(
-                    listOf(message.threadId),
-                    prefs.blockingManager.get(),
-                    action.reason
-                )
-            }
-
-            action is BlockingClient.Action.Unblock -> {
-                // unblock
-                Timber.v("unblock conversation if blocked")
-                conversationRepo.markUnblocked(message.threadId)
-            }
+        return when (receivedMessageHandler.handle(message)) {
+            Outcome.NO_CONVERSATION -> Result.failure(inputData)
+            else -> Result.success()
         }
-
-        val messageFilterAction = filterRepo.isBlocked(message.getText(), message.address, contactsRepo)
-        if (messageFilterAction) {
-            Timber.v("message dropped based on content filters")
-            messageRepo.deleteMessages(listOf(message.id))
-            return Result.success()
-        }
-
-        // update and fetch conversation
-        conversationRepo.updateConversations(listOf(message.threadId))
-        val conversation = conversationRepo.getOrCreateConversation(message.threadId)
-            ?: return Result.failure(inputData)
-
-        // don't notify (continue) for blocked conversations
-        if (conversation.blocked) {
-            Timber.v("no notifications for blocked")
-            return Result.success()
-        }
-
-        // unarchive conversation if necessary
-        if (conversation.archived) {
-            Timber.v("conversation unarchived")
-            conversationRepo.markUnarchived(listOf(conversation.id))
-        }
-
-        // update/create notification
-        Timber.v("update/create notification")
-        notificationManager.update(conversation.id)
-
-        // update shortcuts
-        Timber.v("update shortcuts")
-        shortcutManager.updateShortcuts()
-        shortcutManager.getOrCreateShortcut(conversation.id)
-
-        // update the badge and widget
-        Timber.v("update badge and widget")
-        updateBadge.execute(Unit)
-
-        Timber.v("finished")
-
-        return Result.success()
     }
 
     override fun getForegroundInfo() = ForegroundInfo(
