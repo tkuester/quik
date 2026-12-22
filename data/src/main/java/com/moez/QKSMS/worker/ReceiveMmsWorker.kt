@@ -205,7 +205,7 @@ class ReceiveMmsWorker(appContext: Context, workerParams: WorkerParameters)
                         if (messageFilterAction) {
                             Timber.v("message dropped based on content filters")
                             messageRepo.deleteMessages(listOf(message.id))
-                            return Result.failure(inputData)
+                            return Result.success()
                         }
 
                         // update the conversation
@@ -217,7 +217,7 @@ class ReceiveMmsWorker(appContext: Context, workerParams: WorkerParameters)
                         // don't notify (continue) for blocked conversations
                         if (conversation.blocked) {
                             Timber.v("no notifications for blocked")
-                            return Result.success(inputData)
+                            return Result.success()
                         }
 
                         // unarchive conversation if necessary
@@ -243,15 +243,23 @@ class ReceiveMmsWorker(appContext: Context, workerParams: WorkerParameters)
                         Timber.v("update badge and widget")
                         updateBadge.execute(Unit)
                     }
+                } else {
+                    Timber.e("mms couldn't be stored")
+                    return Result.failure(inputData)
                 }
+            } else {
+                Timber.e("empty mms data")
+                return Result.failure(inputData)
             }
-            else Timber.e("empty mms data")
         } catch (e: FileNotFoundException) {
             Timber.e("file not found: ${e.message}")
+            return Result.failure(inputData)
         } catch (e: IOException) {
             Timber.e("io exception: ${e.message}")
+            return Result.failure(inputData)
         } catch (e: Exception) {
-            Timber.e("mms receive worker exception: ${e.message}")
+            Timber.e(e, "mms receive worker exception")
+            return Result.failure(inputData)
         } finally {
             downloadFile.delete()
         }

@@ -76,15 +76,13 @@ class ReceiveMmsWorkerTest {
                 updateConversation + announce + closeRealms)
     }
 
-    // unlike for an SMS, this is a success
     @Test
     fun blockedSenderIsMarkedBlockedAndNotAnnounced() {
         fixture.action = Action.Block("spam")
-        check(Result.success(fixture.mmsInput(download)), lookUp + askBlocking + markBlocked +
+        check(Result.success(), lookUp + askBlocking + markBlocked +
                 checkFilters + updateConversation + closeRealms)
     }
 
-    // unlike for an SMS, this is a success
     @Test
     fun blockedSenderIsDeletedWhenDropIsOn() {
         fixture.action = Action.Block("spam")
@@ -104,7 +102,7 @@ class ReceiveMmsWorkerTest {
     fun blockedMemberBlocksTheWholeGroup() {
         fixture.conversation = fixture.conversationWith(ReceiveWorkerFixture.ADDRESS, "+14155550000")
         fixture.action = Action.Block("spam")
-        check(Result.success(fixture.mmsInput(download)), lookUp + askBlocking + markBlocked +
+        check(Result.success(), lookUp + askBlocking + markBlocked +
                 checkFilters + updateConversation + closeRealms)
     }
 
@@ -120,7 +118,7 @@ class ReceiveMmsWorkerTest {
     @Test
     fun messageMatchingAFilterIsDeleted() {
         fixture.matchesFilter = true
-        check(failure, lookUp + askBlocking + checkFilters + deleteMessage + closeRealms)
+        check(Result.success(), lookUp + askBlocking + checkFilters + deleteMessage + closeRealms)
     }
 
     @Test
@@ -136,16 +134,22 @@ class ReceiveMmsWorkerTest {
     }
 
     @Test
-    fun doesNothingMoreWhenMessageCannotBeStored() {
+    fun failsWhenMessageCannotBeStored() {
         fixture.mmsPersisted = false
-        check(Result.success(), persist + closeRealms)
+        check(failure, persist + closeRealms)
     }
 
-    // unlike for an SMS, errors are caught
+    // an SMS worker throws instead, which WorkManager also counts as a failure
     @Test
-    fun errorsAreCaught() {
+    fun failsWhenSomethingThrows() {
         fixture.blockingError = IllegalStateException("blocking client broke")
-        check(Result.success(), lookUp + askBlocking + closeRealms)
+        check(failure, lookUp + askBlocking + closeRealms)
+    }
+
+    @Test
+    fun failsWhenDownloadIsEmpty() {
+        download.writeText("")
+        check(failure, closeRealms)
     }
 
     @Test

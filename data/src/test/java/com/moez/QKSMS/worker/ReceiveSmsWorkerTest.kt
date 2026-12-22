@@ -51,14 +51,14 @@ class ReceiveSmsWorkerTest {
     @Test
     fun blockedSenderIsMarkedBlockedAndNotAnnounced() {
         fixture.action = Action.Block("spam")
-        check(failure, lookUp + markBlocked + checkFilters + updateConversation + closeRealms)
+        check(Result.success(), lookUp + markBlocked + checkFilters + updateConversation + closeRealms)
     }
 
     @Test
     fun blockedSenderIsDeletedWhenDropIsOn() {
         fixture.action = Action.Block("spam")
         fixture.dropBlocked = true
-        check(failure, lookUp + deleteMessage + closeRealms)
+        check(Result.success(), lookUp + deleteMessage + closeRealms)
     }
 
     @Test
@@ -79,20 +79,20 @@ class ReceiveSmsWorkerTest {
     fun conversationBlockedInTheAppIsNotAnnounced() {
         fixture.conversation!!.blocked = true
         fixture.conversation!!.archived = true
-        check(failure, lookUp + checkFilters + updateConversation + closeRealms)
+        check(Result.success(), lookUp + checkFilters + updateConversation + closeRealms)
     }
 
     @Test
     fun messageMatchingAFilterIsDeleted() {
         fixture.matchesFilter = true
-        check(failure, lookUp + checkFilters + deleteMessage + closeRealms)
+        check(Result.success(), lookUp + checkFilters + deleteMessage + closeRealms)
     }
 
     @Test
     fun blockedSenderMatchingAFilterIsBlockedThenDeleted() {
         fixture.action = Action.Block("spam")
         fixture.matchesFilter = true
-        check(failure, lookUp + markBlocked + checkFilters + deleteMessage + closeRealms)
+        check(Result.success(), lookUp + markBlocked + checkFilters + deleteMessage + closeRealms)
     }
 
     @Test

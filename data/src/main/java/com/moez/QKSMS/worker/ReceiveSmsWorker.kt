@@ -64,7 +64,7 @@ class ReceiveSmsWorker(appContext: Context, workerParams: WorkerParameters)
 
         val messageId = inputData.getLong(INPUT_DATA_KEY_MESSAGE_ID, -1)
         if (messageId < 0) {
-            Timber.v("failed. message id was {messageId}")
+            Timber.v("failed. message id was $messageId")
             return Result.failure(inputData)
         }
 
@@ -77,7 +77,7 @@ class ReceiveSmsWorker(appContext: Context, workerParams: WorkerParameters)
                 // blocked and 'drop blocked' remove from db and don't continue
                 Timber.v("address is blocked and drop blocked is on. dropped")
                 messageRepo.deleteMessages(listOf(message.id))
-                return Result.failure(inputData)
+                return Result.success()
             }
 
             action is BlockingClient.Action.Block -> {
@@ -102,7 +102,7 @@ class ReceiveSmsWorker(appContext: Context, workerParams: WorkerParameters)
         if (messageFilterAction) {
             Timber.v("message dropped based on content filters")
             messageRepo.deleteMessages(listOf(message.id))
-            return Result.failure(inputData)
+            return Result.success()
         }
 
         // update and fetch conversation
@@ -113,7 +113,7 @@ class ReceiveSmsWorker(appContext: Context, workerParams: WorkerParameters)
         // don't notify (continue) for blocked conversations
         if (conversation.blocked) {
             Timber.v("no notifications for blocked")
-            return Result.failure(inputData)
+            return Result.success()
         }
 
         // unarchive conversation if necessary
