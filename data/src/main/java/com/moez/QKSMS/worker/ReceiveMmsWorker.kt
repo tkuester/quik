@@ -159,6 +159,11 @@ class ReceiveMmsWorker(appContext: Context, workerParams: WorkerParameters)
 
                 // if message was persisted ok
                 if (messageUri != null) {
+                    // tell the mmsc we have it. it's stored now, so this doesn't depend on whether
+                    // it turns out to be blocked, or anything below fails
+                    sendAcknowledgeInd(applicationContext, subscriptionId, notificationInd)
+                    sendNotifyRespInd(applicationContext, subscriptionId, notificationInd)
+
                     // Sync the message
                     val message = syncRepo.syncMessage(messageUri)
                         ?: return Result.failure(inputData)
@@ -238,12 +243,6 @@ class ReceiveMmsWorker(appContext: Context, workerParams: WorkerParameters)
                         Timber.v("update badge and widget")
                         updateBadge.execute(Unit)
                     }
-
-                    // send ack to mmsc
-                    sendAcknowledgeInd(applicationContext, subscriptionId, notificationInd)
-
-                    // send notify ind to mmsc
-                    sendNotifyRespInd(applicationContext, subscriptionId, notificationInd)
                 }
             }
             else Timber.e("empty mms data")

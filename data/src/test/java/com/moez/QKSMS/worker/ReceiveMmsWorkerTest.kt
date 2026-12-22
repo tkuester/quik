@@ -19,7 +19,10 @@ class ReceiveMmsWorkerTest {
     private lateinit var download: File
 
     private val persist = listOf("download.persist")
-    private val lookUp = persist + listOf(
+    // the acknowledgement and the notify response each check for a transaction id. there is none
+    // here, so nothing is really sent
+    private val respondToMmsc = listOf("mmsc.getTransactionId()", "mmsc.getTransactionId()")
+    private val lookUp = persist + respondToMmsc + listOf(
         "sync.syncMessage(uri, 0)",
         "active.getActiveConversation()"
     )
@@ -40,9 +43,6 @@ class ReceiveMmsWorkerTest {
         "shortcuts.updateBadge()",
         "widgets.sendDatasetChanged()"
     )
-    // the acknowledgement and the notify response each check for a transaction id. there is none
-    // here, so nothing is really sent
-    private val respondToMmsc = listOf("mmsc.getTransactionId()", "mmsc.getTransactionId()")
     private val closeRealms = listOf("realm.close()")
 
     @Before
@@ -60,23 +60,23 @@ class ReceiveMmsWorkerTest {
 
     @Test
     fun announcesNewMessage() = check(Result.success(),
-        lookUp + askBlocking + checkFilters + updateConversation + announce + respondToMmsc + closeRealms)
+        lookUp + askBlocking + checkFilters + updateConversation + announce + closeRealms)
 
     @Test
     fun unarchivesConversationOnce() {
         fixture.conversation!!.archived = true
         check(Result.success(), lookUp + askBlocking + checkFilters + updateConversation +
-                unarchive + announce + respondToMmsc + closeRealms)
+                unarchive + announce + closeRealms)
     }
 
     @Test
     fun marksReadWhenConversationIsOpen() {
         fixture.activeConversation = ReceiveWorkerFixture.THREAD_ID
         check(Result.success(), lookUp + markRead + askBlocking + checkFilters +
-                updateConversation + announce + respondToMmsc + closeRealms)
+                updateConversation + announce + closeRealms)
     }
 
-    // unlike for an SMS, this is a success, and the carrier isn't told
+    // unlike for an SMS, this is a success
     @Test
     fun blockedSenderIsMarkedBlockedAndNotAnnounced() {
         fixture.action = Action.Block("spam")
@@ -84,12 +84,12 @@ class ReceiveMmsWorkerTest {
                 checkFilters + updateConversation + closeRealms)
     }
 
-    // unlike for an SMS, this is a success, and the carrier is told
+    // unlike for an SMS, this is a success
     @Test
     fun blockedSenderIsDeletedWhenDropIsOn() {
         fixture.action = Action.Block("spam")
         fixture.dropBlocked = true
-        check(Result.success(), lookUp + askBlocking + deleteMessage + respondToMmsc + closeRealms)
+        check(Result.success(), lookUp + askBlocking + deleteMessage + closeRealms)
     }
 
     @Test
@@ -97,7 +97,7 @@ class ReceiveMmsWorkerTest {
         fixture.action = Action.Unblock
         fixture.conversation!!.blocked = true
         check(Result.success(), lookUp + askBlocking + "conversations.markUnblocked(42)" +
-                checkFilters + updateConversation + announce + respondToMmsc + closeRealms)
+                checkFilters + updateConversation + announce + closeRealms)
     }
 
     @Test
@@ -114,7 +114,7 @@ class ReceiveMmsWorkerTest {
         fixture.conversation!!.blocked = true
         fixture.action = Action.Unblock
         check(Result.success(), lookUp + askBlocking + "conversations.markUnblocked(42)" +
-                checkFilters + updateConversation + announce + respondToMmsc + closeRealms)
+                checkFilters + updateConversation + announce + closeRealms)
     }
 
     @Test
@@ -132,7 +132,7 @@ class ReceiveMmsWorkerTest {
     @Test
     fun failsWhenMessageCannotBeSynced() {
         fixture.message = null
-        check(failure, persist + "sync.syncMessage(uri, 0)" + closeRealms)
+        check(failure, persist + respondToMmsc + "sync.syncMessage(uri, 0)" + closeRealms)
     }
 
     @Test
