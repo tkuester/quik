@@ -128,6 +128,14 @@ class SettingsPresenter @Inject constructor(
                     newState { copy(maxMmsSizeSummary = mmsSizeLabels[index], maxMmsSizeId = maxMmsSize) }
                 }
 
+        val mmsSplitLabels = context.resources.getStringArray(R.array.mms_splits)
+        val mmsSplitIds = context.resources.getIntArray(R.array.mms_splits_ids)
+        disposables += prefs.mmsSplit.asObservable()
+                .subscribe { mmsSplit ->
+                    val index = mmsSplitIds.indexOf(mmsSplit)
+                    newState { copy(mmsSplitSummary = mmsSplitLabels[index], mmsSplitId = mmsSplit) }
+                }
+
         val messageLinkHandlingLabels = context.resources.getStringArray(R.array.messageLinkHandlings)
         val messageLinkHandlingIds = context.resources.getIntArray(R.array.messageLinkHandling_ids)
         disposables += prefs.messageLinkHandling.asObservable()
@@ -212,6 +220,8 @@ class SettingsPresenter @Inject constructor(
 
                         R.id.mmsSize -> view.showMmsSizePicker()
 
+                        R.id.mmsSplit -> view.showMmsSplitPicker()
+
                         R.id.messsageLinkHandling -> view.showMessageLinkHandlingDialogPicker()
 
                         R.id.disableScreenshots -> prefs.disableScreenshots.set(!prefs.disableScreenshots.get())
@@ -261,6 +271,10 @@ class SettingsPresenter @Inject constructor(
         view.mmsSizeSelected()
                 .autoDisposable(view.scope())
                 .subscribe(prefs.mmsSize::set)
+
+        view.mmsSplitSelected()
+                .autoDisposable(view.scope())
+                .subscribe(prefs.mmsSplit::set)
 
         view.messageLinkHandlingSelected()
             .autoDisposable(view.scope())

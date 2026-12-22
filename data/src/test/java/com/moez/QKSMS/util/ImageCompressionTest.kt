@@ -150,4 +150,59 @@ class ImageCompressionTest {
         ) { _, maxBytes -> maxBytes }!!
         assertTrue(result.all { it > 0 })
     }
+
+    // items are named by their size, so the groups are easy to read
+    private fun pack(sizes: List<Long?>, firstBudget: Int = 1000, budget: Int = 1000) =
+        ImageCompression.pack(sizes, firstBudget, budget) { it }
+
+    @Test
+    fun packPutsEverythingInOneGroupWhenItFits() {
+        assertEquals(listOf(listOf(300L, 300L, 400L)), pack(listOf(300L, 300L, 400L)))
+    }
+
+    @Test
+    fun packStartsANewGroupWhenTheNextItemDoesNotFit() {
+        assertEquals(
+            listOf(listOf(400L, 500L), listOf(200L, 700L), listOf(400L)),
+            pack(listOf(400L, 500L, 200L, 700L, 400L))
+        )
+    }
+
+    @Test
+    fun packPutsAnOversizedItemInAGroupOfItsOwn() {
+        assertEquals(
+            listOf(listOf(100L), listOf(5000L), listOf(100L, 100L)),
+            pack(listOf(100L, 5000L, 100L, 100L))
+        )
+    }
+
+    @Test
+    fun packKeepsTheOrderOfItems() {
+        // a later small item isn't moved back into an earlier group with room for it
+        val items = listOf("a" to 600L, "b" to 600L, "c" to 300L, "d" to 100L)
+        val groups = ImageCompression.pack(items, 1000, 1000) { it.second }
+        assertEquals(listOf(listOf("a"), listOf("b", "c", "d")), groups.map { g -> g.map { it.first } })
+    }
+
+    @Test
+    fun packGivesTheFirstGroupItsSmallerBudget() {
+        // the text takes 300 of the first group's budget, but not of the others
+        assertEquals(
+            listOf(listOf(400L), listOf(400L, 400L)),
+            pack(listOf(400L, 400L, 400L), firstBudget = 700, budget = 1000)
+        )
+    }
+
+    @Test
+    fun packPutsAnItemOfUnknownSizeInAGroupOfItsOwn() {
+        assertEquals(
+            listOf(listOf(100L), listOf(null), listOf(100L)),
+            pack(listOf(100L, null, 100L))
+        )
+    }
+
+    @Test
+    fun packOfNothingIsNoGroups() {
+        assertEquals(emptyList<List<Long?>>(), pack(emptyList()))
+    }
 }

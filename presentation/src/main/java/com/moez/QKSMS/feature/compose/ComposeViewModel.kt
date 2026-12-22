@@ -685,28 +685,38 @@ class ComposeViewModel @Inject constructor(
                     }
                 }
 
-        // cancel sending a delayed message
+        // cancel sending a delayed message, and the others it was split from
         view.cancelDelayedIntent
-            // most important thing first - cancel the send timer
-            .map {
-                messageId -> messageRepo.cancelDelayedSmsAlarm(messageId)
+            .map { messageId ->
+                // most important thing first - cancel the send timer
+                messageRepo.cancelDelayedSmsAlarm(messageId)
 
-                messageRepo.getUnmanagedMessage(messageId).also {
-                    // copy text from copy of message being cancelled
-                    view.setDraft(it?.getText(false) ?: "")
-                }
+                messageRepo.getUnmanagedDelayedBatch(messageId)
+            }
+            // nothing to restore if it's gone. don't wipe what's in the compose box
+            .filter { messages -> messages.isNotEmpty() }
+            .doOnNext { messages ->
+                messages.forEach { messageRepo.cancelDelayedSmsAlarm(it.id) }
+
+                // copy text from copy of messages being cancelled. all at once, so restoring one
+                // message doesn't replace another's. only the first of a batch has text
+                view.setDraft(
+                    messages.map { it.getText(false) }.filter { it.isNotEmpty() }.joinToString("\n")
+                )
             }
             .observeOn(Schedulers.io())
-            .map { unmanagedMessage ->
-                // get attachments from copy of message and save locally to be attached to current
-                // message. it's done this way because the original message is being deleted and
-                // it's mms:// provider attachment uris will go away from
+            .map { unmanagedMessages ->
+                // get attachments from copy of messages and save locally to be attached to current
+                // message. it's done this way because the original messages are being deleted and
+                // their mms:// provider attachment uris will go away
                 // it's understood that images re-attached this way could be lower quality than the
                 // originals because they may have been reduced to fit in the cancelled mms.
                 // in, hopefully, rare cases they could become ridiculously low res if sent and
                 // cancelled multiple times with other attachments that force them small.
                 // but what can you do.
-                unmanagedMessage.parts.filter { !(it.isSmil() || it.isText()) }
+                unmanagedMessages
+                    .flatMap { it.parts }
+                    .filter { !(it.isSmil() || it.isText()) }
                     .mapNotNull { unmanagedMessagePart ->
                         try {
                             // get best name of attachment uri
@@ -732,22 +742,23 @@ class ComposeViewModel @Inject constructor(
                         listOfAttachments -> newState { copy(attachments = listOfAttachments) }
                     }
 
-                unmanagedMessage.id
+                unmanagedMessages.map { it.id }
             }
             .autoDisposable(view.scope())
-            .subscribe { messageId ->
-                // cancel/delete the message
+            .subscribe { messageIds ->
+                // cancel/delete the messages
                 actionDelayedMessage.execute(
-                    ActionDelayedMessage.Params(messageId, ActionDelayedMessage.Action.Cancel)
+                    ActionDelayedMessage.Params(messageIds, ActionDelayedMessage.Action.Cancel)
                 )
             }
 
-        // send a delayed message now
+        // send a delayed message now, and the others it was split from
         view.sendDelayedNowIntent
+            .map { messageId -> messageRepo.getUnmanagedDelayedBatch(messageId).map { it.id } }
             .autoDisposable(view.scope())
-            .subscribe { messageId ->
+            .subscribe { messageIds ->
                 actionDelayedMessage.execute(
-                    ActionDelayedMessage.Params(messageId, ActionDelayedMessage.Action.Send)
+                    ActionDelayedMessage.Params(messageIds, ActionDelayedMessage.Action.Send)
                 )
             }
 

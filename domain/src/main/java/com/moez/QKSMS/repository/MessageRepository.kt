@@ -48,6 +48,13 @@ interface MessageRepository {
 
     fun getUnmanagedMessage(messageId: Long): Message?
 
+    /**
+     * The delayed message [messageId] and, if its attachments were split into several messages
+     * (see [Message.batchId]), the others of its batch that are still waiting to be sent.
+     * Unmanaged, in the order they were created. Empty if the message doesn't exist
+     */
+    fun getUnmanagedDelayedBatch(messageId: Long): List<Message>
+
     fun getMessages(messageIds: Collection<Long>): RealmResults<Message>
 
     fun getMessageForPart(id: Long): Message?

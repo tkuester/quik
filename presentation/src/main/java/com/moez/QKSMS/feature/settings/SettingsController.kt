@@ -68,6 +68,7 @@ class SettingsController : QkController<SettingsControllerBinding, SettingsView,
     @Inject lateinit var textSizeDialog: QkDialog
     @Inject lateinit var sendDelayDialog: QkDialog
     @Inject lateinit var mmsSizeDialog: QkDialog
+    @Inject lateinit var mmsSplitDialog: QkDialog
     @Inject lateinit var messageLinkHandlingDialog: QkDialog
 
     @Inject override lateinit var presenter: SettingsPresenter
@@ -103,6 +104,7 @@ class SettingsController : QkController<SettingsControllerBinding, SettingsView,
         textSizeDialog.adapter.setData(R.array.text_sizes)
         sendDelayDialog.adapter.setData(R.array.delayed_sending_labels)
         mmsSizeDialog.adapter.setData(R.array.mms_sizes, R.array.mms_sizes_ids)
+        mmsSplitDialog.adapter.setData(R.array.mms_splits, R.array.mms_splits_ids)
         messageLinkHandlingDialog.adapter.setData(R.array.messageLinkHandlings, R.array.messageLinkHandling_ids)
 
         binding.about.summary = context.getString(R.string.settings_version, BuildConfig.VERSION_NAME)
@@ -136,6 +138,8 @@ class SettingsController : QkController<SettingsControllerBinding, SettingsView,
     override fun signatureChanged(): Observable<String> = signatureSubject
 
     override fun mmsSizeSelected(): Observable<Int> = mmsSizeDialog.adapter.menuItemClicks
+
+    override fun mmsSplitSelected(): Observable<Int> = mmsSplitDialog.adapter.menuItemClicks
 
     override fun messageLinkHandlingSelected(): Observable<Int> = messageLinkHandlingDialog.adapter.menuItemClicks
 
@@ -179,6 +183,9 @@ class SettingsController : QkController<SettingsControllerBinding, SettingsView,
 
         binding.mmsSize.summary = state.maxMmsSizeSummary
         mmsSizeDialog.adapter.selectedItem = state.maxMmsSizeId
+
+        binding.mmsSplit.summary = state.mmsSplitSummary
+        mmsSplitDialog.adapter.selectedItem = state.mmsSplitId
 
         binding.messsageLinkHandling.summary = state.messageLinkHandlingSummary
         messageLinkHandlingDialog.adapter.selectedItem = state.messageLinkHandlingId
@@ -226,6 +233,8 @@ class SettingsController : QkController<SettingsControllerBinding, SettingsView,
     override fun showSignatureDialog(signature: String) = signatureDialog.setText(signature).show()
 
     override fun showMmsSizePicker() = mmsSizeDialog.show(activity!!)
+
+    override fun showMmsSplitPicker() = mmsSplitDialog.show(activity!!)
 
     override fun showMessageLinkHandlingDialogPicker() = messageLinkHandlingDialog.show(activity!!)
 

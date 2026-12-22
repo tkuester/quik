@@ -41,8 +41,9 @@ class SendDelayedMessageReceiver : BroadcastReceiver() {
         intent.extras?.getLong(MESSAGE_ID_EXTRA)?.takeIf { it > 0 }
             ?.let { messageId ->
                 val result = goAsync()
+                // only this message. the others of its batch have their own alarms
                 actionDelayedMessage.execute(
-                    ActionDelayedMessage.Params(messageId, ActionDelayedMessage.Action.Send)
+                    ActionDelayedMessage.Params(listOf(messageId), ActionDelayedMessage.Action.Send)
                 ) { result.finish() }
 
             }

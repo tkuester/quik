@@ -32,6 +32,7 @@ interface SettingsView : QkViewContract<SettingsState> {
     fun sendDelaySelected(): Observable<Int>
     fun signatureChanged(): Observable<String>
     fun mmsSizeSelected(): Observable<Int>
+    fun mmsSplitSelected(): Observable<Int>
     fun messageLinkHandlingSelected(): Observable<Int>
 
     fun showNightModeDialog()
@@ -41,6 +42,7 @@ interface SettingsView : QkViewContract<SettingsState> {
     fun showDelayDurationDialog()
     fun showSignatureDialog(signature: String)
     fun showMmsSizePicker()
+    fun showMmsSplitPicker()
     fun showMessageLinkHandlingDialogPicker()
     fun showSwipeActions()
     fun showThemePicker()

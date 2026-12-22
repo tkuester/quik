@@ -84,6 +84,11 @@ class Preferences @Inject constructor(
         const val MESSAGE_LINK_HANDLING_BLOCK = 0
         const val MESSAGE_LINK_HANDLING_ALLOW = 1
         const val MESSAGE_LINK_HANDLING_ASK = 2
+
+        // how several attachments are split into mms messages
+        const val MMS_SPLIT_PACK = 0
+        const val MMS_SPLIT_EACH = 1
+        const val MMS_SPLIT_NONE = 2
     }
 
     // Internal
@@ -132,6 +137,7 @@ class Preferences @Inject constructor(
     val autoDelete = rxPrefs.getInteger("autoDelete", 0)
     val longAsMms = rxPrefs.getBoolean("longAsMms", false)
     val mmsSize = rxPrefs.getInteger("mmsSize", 300)
+    val mmsSplit = rxPrefs.getInteger("mmsSplit", MMS_SPLIT_PACK)
     val messageLinkHandling = rxPrefs.getInteger("messageLinkHandling", MESSAGE_LINK_HANDLING_ASK)
     val disableScreenshots = rxPrefs.getBoolean("disableScreenshots", false)
     val logging = rxPrefs.getBoolean("logging", false)

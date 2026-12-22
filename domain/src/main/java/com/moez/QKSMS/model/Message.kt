@@ -101,6 +101,10 @@ open class Message : RealmObject() {
 
     var sendAsGroup: Boolean = false
 
+    // when attachments are split into several messages, they're all tagged with the same batch id
+    // (the id of the first), so they can be cancelled or sent together while delayed. 0 if not
+    var batchId: Long = 0
+
     fun getUri(): Uri {
         if (contentId == 0L)
             return Uri.EMPTY

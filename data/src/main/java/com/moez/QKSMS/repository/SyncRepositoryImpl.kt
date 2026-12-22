@@ -282,8 +282,9 @@ class SyncRepositoryImpl @Inject constructor(
         // If we don't have a valid id, return null
         val contentId = tryOrNull(false) { ContentUris.parseId(uri) } ?: return null
 
-        // Check if the message already exists, so we can reuse the id
-        val existingId = Realm.getDefaultInstance().use { realm ->
+        // Check if the message already exists, so we can reuse the id (and keep its batch, which
+        // the provider doesn't know about)
+        val existing = Realm.getDefaultInstance().use { realm ->
             realm.refresh()
             realm.where(Message::class.java)
                 .equalTo("type", type)
@@ -295,7 +296,7 @@ class SyncRepositoryImpl @Inject constructor(
                 .equalTo("contentId", 0L)
                 .endGroup()
                 .findFirst()
-                ?.id
+                ?.let { message -> Pair(message.id, message.batchId) }
         }
 
         // The uri might be something like content://mms/inbox/id
@@ -312,7 +313,10 @@ class SyncRepositoryImpl @Inject constructor(
 
             val columnsMap = CursorToMessage.MessageColumns(cursor)
             cursorToMessage.map(Pair(cursor, columnsMap)).apply {
-                existingId?.let { this.id = it }
+                existing?.let { (existingId, existingBatchId) ->
+                    this.id = existingId
+                    this.batchId = existingBatchId
+                }
 
                 if (isMms()) {
                     parts = RealmList<MmsPart>().apply {

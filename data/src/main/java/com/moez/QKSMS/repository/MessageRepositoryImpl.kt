@@ -104,6 +104,10 @@ open class MessageRepositoryImpl @Inject constructor(
         private const val MAX_IMAGE_SIDE = 1600
         private const val MAX_IMAGE_SIDE_LARGE = 2048
         private const val MAX_IMAGE_SIDE_NO_LIMIT = 4096
+
+        // what a picture needs to look good, to pack pictures into as few messages as possible
+        private const val GOOD_IMAGE_SIDE = 1024
+        private const val GOOD_IMAGE_QUALITY = 75
     }
 
     private fun getMessagesBase(threadId: Long, query: String) =
@@ -140,6 +144,29 @@ open class MessageRepositoryImpl @Inject constructor(
     override fun getUnmanagedMessage(messageId: Long) =
         Realm.getDefaultInstance().use { realm ->
             getMessage(messageId)?.let(realm::copyFromRealm)
+        }
+
+    override fun getUnmanagedDelayedBatch(messageId: Long): List<Message> =
+        Realm.getDefaultInstance().use { realm ->
+            realm.refresh()
+
+            val message = realm.where(Message::class.java)
+                .equalTo("id", messageId)
+                .findFirst()
+                ?: return@use listOf()
+
+            val batch = when (message.batchId) {
+                0L -> listOf(message)
+                else -> realm.where(Message::class.java)
+                    .equalTo("batchId", message.batchId)
+                    .sort("id")
+                    .findAll()
+                    // the others only while they wait. one that failed, or whose time came and is
+                    // already being sent, is left as it is
+                    .filter { it.id == messageId || (it.isSending() && (it.date > now())) }
+            }
+
+            realm.copyFromRealm(batch)
         }
 
     override fun getMessages(messageIds: Collection<Long>): RealmResults<Message> =
@@ -526,12 +553,71 @@ open class MessageRepositoryImpl @Inject constructor(
             )
         }
 
-    override fun sendNewMessages(
-        subId: Int, toAddresses: Collection<String>, body: String,
-        attachments: Collection<Attachment>, sendAsGroup: Boolean, delayMs: Int
-    ): Collection<Message> {
-        Timber.v("sending message(s)")
+    // what's left of an mms for attachments. some room is left for the rest, like headers
+    private fun attachmentBudget(limits: MmsLimits, body: String): Int =
+        limits.maxBytes
+            ?.let { maxBytes -> (maxBytes * 0.9).toInt() - body.toByteArray().size }
+            ?: Int.MAX_VALUE
 
+    /**
+     * Splits [attachments] into the groups to send as separate messages, as the user chose. The
+     * order is kept. A single group if they aren't split
+     */
+    private fun groupAttachments(
+        attachments: List<Attachment>, body: String, limits: MmsLimits
+    ): List<List<Attachment>> {
+        if (attachments.size <= 1) return listOf(attachments)
+
+        return when (prefs.mmsSplit.get()) {
+            Preferences.MMS_SPLIT_EACH -> attachments.map { listOf(it) }
+
+            // with no size limit, everything fits in one message
+            Preferences.MMS_SPLIT_PACK -> when (limits.maxBytes) {
+                null -> listOf(attachments)
+                else -> ImageCompression.pack(
+                    items = attachments,
+                    firstBudget = attachmentBudget(limits, body),
+                    budget = attachmentBudget(limits, "")
+                ) { attachment -> estimateSize(attachment, limits) }
+            }
+
+            else -> listOf(attachments)
+        }
+    }
+
+    /**
+     * About how many bytes [attachment] needs to look good: an image as a decent jpeg, a gif at
+     * the largest size we send, anything else as it is. null if it can't be read
+     */
+    private fun estimateSize(attachment: Attachment, limits: MmsLimits): Long? = try {
+        when {
+            attachment.getType(context) == "image/gif" -> ImageUtils.getScaledGif(
+                context, attachment.uri, limits.maxSide, limits.maxSide
+            ).size.toLong()
+
+            attachment.isImage(context) -> ImageUtils.getCompressedJpeg(
+                context, attachment.uri, Int.MAX_VALUE,
+                minOf(GOOD_IMAGE_SIDE, limits.maxSide), listOf(GOOD_IMAGE_QUALITY)
+            )?.size?.toLong()
+
+            // the provider's size if it has one. else the bytes, which are kept for sending
+            else -> attachment.getSize(context).takeIf { it > 0 }
+                ?: attachment.getResourceBytes(context).size.toLong().takeIf { it > 0 }
+        }
+    } catch (e: Exception) {
+        Timber.w(e, "Couldn't estimate the size of ${attachment.uri}")
+        null
+    }
+
+    /**
+     * Builds the parts for [attachments] and saves them with [body] as one message in the os
+     * provider and realm. Returns the message, and the error to fail it with instead of sending
+     * it (0 if none). null if it couldn't be saved
+     */
+    private fun createMessage(
+        subId: Int, toAddresses: Collection<String>, body: String, signature: String,
+        attachments: List<Attachment>, group: Boolean, lazyLimits: Lazy<MmsLimits>
+    ): Pair<Message, Int>? {
         val parts = mutableListOf<com.google.android.mms.MMSPart>()
 
         // set if the images can't be made small enough for the size limit
@@ -542,12 +628,9 @@ open class MessageRepositoryImpl @Inject constructor(
 
         if (attachments.isNotEmpty()) {
             Timber.v("has attachments")
-            val limits = getMmsLimits(subId)
+            val limits = lazyLimits.value
 
-            // what's left for attachments. some room is left for the rest of the mms, like headers
-            val budget: Int = limits.maxBytes
-                ?.let { maxBytes -> (maxBytes * 0.9).toInt() - body.toByteArray().size }
-                ?: Int.MAX_VALUE
+            val budget = attachmentBudget(limits, body)
 
             // attach those that can't be compressed (ie. everything but images)
             parts += attachments
@@ -625,65 +708,119 @@ open class MessageRepositoryImpl @Inject constructor(
         Timber.v("create os provider message")
 
         // 3 stage sending process - stage 1, create records in os provider
-        val group = (sendAsGroup && (toAddresses.size > 1))
         val messageUri = QkTransaction.createMessage(
-            context, subId, body, prefs.signature.get(),
+            context, subId, body, signature,
             toAddresses.map(phoneNumberUtils::normalizeNumber).toTypedArray(),
             parts, group, prefs.longAsMms.get(), prefs.unicode.get()
         )
 
         if (messageUri == Uri.EMPTY) {
             Timber.v("create os provider message failed")
-            return listOf()
+            return null
         }
 
         val message = syncProviderMessage(messageUri, group)
         if (message == null) {
             Timber.v("sync message failed for uri $messageUri")
-            return listOf()
+            return null
         }
 
         Timber.v("created message id ${message.id} from uri $messageUri")
 
-        // never send a message without an attachment the user added. keep it as a failed message
-        // (without that attachment) so the user can see what happened, and their text isn't lost
-        if (attachmentsUnreadable) {
-            Timber.w("attachments unreadable, not sending message id ${message.id}")
-            markFailed(message.id, Message.ERROR_ATTACHMENT_UNREADABLE)
-            return listOf(message)
+        val errorCode = when {
+            // never send a message without an attachment the user added. keep it as a failed
+            // message (without that attachment) so the user can see what happened, and their
+            // text isn't lost
+            attachmentsUnreadable -> Message.ERROR_ATTACHMENT_UNREADABLE
+
+            // the carrier would reject a message over the size limit, so don't send it. keep it
+            // as a failed message so the user can see what happened, and their text isn't lost
+            attachmentsTooLarge -> Message.ERROR_ATTACHMENT_TOO_LARGE
+
+            else -> 0
         }
 
-        // the carrier would reject a message over the size limit, so don't send it. keep it as a
-        // failed message so the user can see what happened, and their text isn't lost
-        if (attachmentsTooLarge) {
-            Timber.w("attachments too large, not sending message id ${message.id}")
-            markFailed(message.id, Message.ERROR_ATTACHMENT_TOO_LARGE)
-            return listOf(message)
+        return Pair(message, errorCode)
+    }
+
+    override fun sendNewMessages(
+        subId: Int, toAddresses: Collection<String>, body: String,
+        attachments: Collection<Attachment>, sendAsGroup: Boolean, delayMs: Int
+    ): Collection<Message> {
+        Timber.v("sending message(s)")
+
+        // only needed for attachments. reading the carrier's config isn't free
+        val limits = lazy { getMmsLimits(subId) }
+
+        val groups = when (attachments.isEmpty()) {
+            true -> listOf(listOf())
+            false -> groupAttachments(attachments.toList(), body, limits.value)
+        }
+        if (groups.size > 1)
+            Timber.v("splitting ${attachments.size} attachments into ${groups.size} messages")
+
+        val group = (sendAsGroup && (toAddresses.size > 1))
+
+        // the text (and signature) goes with the first message. if that one couldn't be saved,
+        // with the next, so it isn't lost
+        var textSaved = false
+        val created = groups.mapNotNull { attachmentGroup ->
+            createMessage(
+                subId, toAddresses,
+                body = if (textSaved) "" else body,
+                signature = if (textSaved) "" else prefs.signature.get(),
+                attachments = attachmentGroup, group = group, lazyLimits = limits
+            )?.also { textSaved = true }
         }
 
-        if (delayMs > 0) {  // if delaying
-            val sendTime = (now() + delayMs)
-
-            // set delay time on the db message
+        // tag the messages of a split batch, so they're cancelled or sent together while delayed.
+        // after they're synced from the provider, which recreates the realm object
+        val batchId = created.firstOrNull()?.first?.id?.takeIf { groups.size > 1 } ?: 0
+        if (batchId != 0L) {
             Realm.getDefaultInstance().use { realm ->
                 realm.executeTransaction {
-                    realm.copyToRealmOrUpdate(message.apply { date = sendTime })
+                    created.forEach { (message, _) ->
+                        realm.copyToRealmOrUpdate(message.apply { this.batchId = batchId })
+                    }
                 }
             }
-
-            // create alarm that will trigger sending the message
-            (context.getSystemService(Context.ALARM_SERVICE) as AlarmManager)
-                .setExactAndAllowWhileIdle(
-                    AlarmManager.RTC_WAKEUP, sendTime, getIntentForDelayedSms(message.id)
-                )
-
-            Timber.v("set ${delayMs}ms delay for message id ${message.id}")
-
-            return listOf(message)
         }
 
-        // send now (message will be exploded, as required, and all sent)
-        return sendMessage(message)
+        // a batch is due together, a millisecond apart so the alarms fire in order
+        val sendTime = (now() + delayMs)
+
+        return created.withIndex().flatMap { (index, created) ->
+            val (message, errorCode) = created
+            when {
+                errorCode != 0 -> {
+                    Timber.w("not sending message id ${message.id}, error $errorCode")
+                    markFailed(message.id, errorCode)
+                    listOf(message)
+                }
+
+                delayMs > 0 -> {  // if delaying
+                    // set delay time on the db message
+                    Realm.getDefaultInstance().use { realm ->
+                        realm.executeTransaction {
+                            realm.copyToRealmOrUpdate(message.apply { date = sendTime + index })
+                        }
+                    }
+
+                    // create alarm that will trigger sending the message
+                    (context.getSystemService(Context.ALARM_SERVICE) as AlarmManager)
+                        .setExactAndAllowWhileIdle(
+                            AlarmManager.RTC_WAKEUP, message.date, getIntentForDelayedSms(message.id)
+                        )
+
+                    Timber.v("set ${delayMs}ms delay for message id ${message.id}")
+
+                    listOf(message)
+                }
+
+                // send now (message will be exploded, as required, and all sent)
+                else -> sendMessage(message)
+            }
+        }
     }
 
     override fun sendMessage(message: Message): Collection<Message> {

@@ -105,4 +105,48 @@ object ImageCompression {
 
         return results.map { it!! }
     }
+
+    /**
+     * Groups [items] into as few messages as they fit in, keeping their order. Each item is added
+     * to the current group while the group's sizes ([sizeOf]) still fit in its budget, else it
+     * starts a new group. The first group has [firstBudget] bytes (it also carries the text), the
+     * others [budget].
+     *
+     * An item bigger than the budget goes in a group of its own, and so does one whose size is
+     * unknown ([sizeOf] returns null, eg. because it couldn't be read)
+     */
+    fun <I> pack(
+        items: List<I>,
+        firstBudget: Int,
+        budget: Int,
+        sizeOf: (I) -> Long?
+    ): List<List<I>> {
+        val groups = mutableListOf<List<I>>()
+        var current = mutableListOf<I>()
+        var currentSize = 0L
+
+        fun close() {
+            if (current.isNotEmpty()) groups += current
+            current = mutableListOf()
+            currentSize = 0
+        }
+
+        for (item in items) {
+            val size = sizeOf(item)
+            if (size == null) {
+                close()
+                groups += listOf(item)
+                continue
+            }
+
+            val groupBudget = if (groups.isEmpty()) firstBudget else budget
+            if (current.isNotEmpty() && (currentSize + size > groupBudget)) close()
+
+            current += item
+            currentSize += size
+        }
+        close()
+
+        return groups
+    }
 }

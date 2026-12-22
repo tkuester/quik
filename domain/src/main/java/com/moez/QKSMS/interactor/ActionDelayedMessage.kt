@@ -34,32 +34,37 @@ class ActionDelayedMessage @Inject constructor(
         Cancel
     }
 
-    data class Params(val messageId: Long, val action: Action)
+    /**
+     * @param messageIds the delayed messages to send or cancel together, eg. a batch from
+     * [MessageRepository.getUnmanagedDelayedBatch]
+     */
+    data class Params(val messageIds: List<Long>, val action: Action)
 
     override fun buildObservable(params: Params): Flowable<*> =
         Flowable.just(params).doOnNext {
-            val updateConversations = mutableListOf<Long>()
+            // cancel the timers before doing anything else
+            params.messageIds.forEach(messageRepo::cancelDelayedSmsAlarm)
 
-            // cancel the timer before doing anything else
-            messageRepo.cancelDelayedSmsAlarm(params.messageId)
+            val messages = params.messageIds.mapNotNull { messageId ->
+                messageRepo.getUnmanagedMessage(messageId).also { message ->
+                    if (message == null) Timber.e("couldn't find message id $messageId")
+                }
+            }
 
-            messageRepo.getUnmanagedMessage(params.messageId)?.let { message ->
-                when (params.action) {
-                    Action.Cancel -> {
-                        messageRepo.deleteMessages(listOf(message.id))
-                        updateConversations.add(message.threadId)
-                    }
-
-                    Action.Send -> {
-                        messageRepo.markAsSendingNow(message.id)
-                        updateConversations.addAll(
-                            messageRepo.sendMessage(message).map { it.threadId }
-                        )
-                    }
+            val updateConversations = when (params.action) {
+                Action.Cancel -> {
+                    messageRepo.deleteMessages(messages.map { it.id })
+                    messages.map { it.threadId }
                 }
 
-                conversationRepo.updateConversations(updateConversations)
-            } ?:let { Timber.e("couldn't find message id ${params.messageId}") }
+                // in order, so they're sent in the order they were written
+                Action.Send -> messages.flatMap { message ->
+                    messageRepo.markAsSendingNow(message.id)
+                    messageRepo.sendMessage(message).map { it.threadId }
+                }
+            }
+
+            conversationRepo.updateConversations(updateConversations.distinct())
         }
 
 }
