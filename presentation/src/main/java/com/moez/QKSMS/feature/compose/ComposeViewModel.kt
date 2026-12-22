@@ -175,15 +175,23 @@ class ComposeViewModel @Inject constructor(
             .distinctUntilChanged()
             .doOnNext { newState { copy(loading = true) } }
             .observeOn(Schedulers.io())  // background thread for possible long telephony running
-            .doOnNext { addresses -> conversationRepo.getOrCreateConversation(addresses) }
+            // keep only the thread id: looking the conversation up again by address can miss it if
+            // the provider stored the number in another format, and then compose loads forever
+            .map { addresses -> conversationRepo.getOrCreateConversation(addresses)?.id ?: 0L }
             .observeOn(AndroidSchedulers.mainThread())
-            .switchMap { addresses ->
-                // monitors convos and triggers when wanted convo is present
-                conversationRepo.getConversations(false)
-                    .asObservable()
-                    .filter { conversations -> conversations.isLoaded && conversations.isValid}
-                    .mapNotNull { conversationRepo.getConversation(addresses) }
-                    .doOnNext { newState { copy(loading = false) } }
+            .switchMap { threadId ->
+                when (threadId) {
+                    0L -> {
+                        Timber.w("Couldn't get or create a conversation for the selected recipients")
+                        newState { copy(loading = false) }
+                        Observable.empty()
+                    }
+
+                    else -> conversationRepo.getConversationAsync(threadId)
+                        .asObservable()
+                        .filter { conversation -> conversation.isLoaded }
+                        .doOnNext { newState { copy(loading = false) } }
+                }
             }
             .doOnError { e ->
                 Timber.e(e, "Error while resolving conversation")
