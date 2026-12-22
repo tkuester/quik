@@ -206,6 +206,9 @@ dependencies {
     implementation "com.uber.rxdogtag:rxdogtag:$rxdogtag_version"
     implementation "com.uber.rxdogtag:rxdogtag-autodispose:$rxdogtag_version"
 
+    // reports screens and view models that stay in memory after they're closed (debug builds only)
+    debugImplementation "com.squareup.leakcanary:leakcanary-android:2.14"
+
 
     // testing
     androidTestImplementation("androidx.test.espresso:espresso-core:$espresso_version", {
