@@ -52,10 +52,7 @@ import dev.octoshrimpy.quik.repository.SyncRepository
 import dev.octoshrimpy.quik.worker.ReceivedMessageHandler.Outcome
 import timber.log.Timber
 import java.io.File
-import java.io.FileInputStream
-import java.io.FileNotFoundException
 import java.io.FileOutputStream
-import java.io.IOException
 import java.util.UUID
 import javax.inject.Inject
 
@@ -112,84 +109,80 @@ class ReceiveMmsWorker(appContext: Context, workerParams: WorkerParameters)
         Timber.v(filePath)
 
         val downloadFile = File(filePath)
-        try {
-            // read file into a bytearray
-            val mmsData = FileInputStream(downloadFile).use { inputStream ->
-                val fileLength = downloadFile.length().toInt()
-                ByteArray(fileLength).let { bytes ->
-                    inputStream.read(bytes, 0, fileLength)
-                    bytes
-                }
-            }
-
-            Timber.v("response buffered length: ${mmsData.size}")
-
-            if (mmsData.isNotEmpty()) {
-                // build notification ind (beware this must be done prior to downloadrequest.persist)
-                val notificationInd =
-                    PduPersister.getPduPersister(applicationContext).load(extraUri.toUri())
-                            as NotificationInd
-
-                // persist message
-                val messageUri = DownloadRequest.persist(
-                    applicationContext, mmsData,
-                    Overridden(MmsConfig(applicationContext), null),
-                    locationUrl, subscriptionId, null
-                )
-
-                handleHttpError(
-                    applicationContext,
-                    inputData.getInt(INPUT_DATA_EXTRA_MMS_HTTP_STATUS, 0),
-                    locationUrl
-                )
-
-                DownloadManager.finishDownload(locationUrl)
-
-                // if message was persisted ok
-                if (messageUri != null) {
-                    // tell the mmsc we have it. it's stored now, so this doesn't depend on whether
-                    // it turns out to be blocked, or anything below fails
-                    sendAcknowledgeInd(applicationContext, subscriptionId, notificationInd)
-                    sendNotifyRespInd(applicationContext, subscriptionId, notificationInd)
-
-                    // Sync the message
-                    val message = syncRepo.syncMessage(messageUri)
-                        ?: return Result.failure(inputData)
-
-                    // TODO: Ideally this is done when we're saving the MMS to ContentResolver
-                    // This change can be made once we move the MMS storing code to the Data module
-                    if (activeConversationManager.getActiveConversation() == message.threadId) {
-                        messageRepo.markRead(listOf(message.threadId))
-                    }
-
-                    // TODO Don't store blocked messages in the first place. We use the smsmms library
-                    // to store MMS, so we can only check once it's stored and in realm
-                    if (receivedMessageHandler.handle(message) == Outcome.NO_CONVERSATION)
-                        return Result.failure(inputData)
-                } else {
-                    Timber.e("mms couldn't be stored")
-                    return Result.failure(inputData)
-                }
-            } else {
-                Timber.e("empty mms data")
-                return Result.failure(inputData)
-            }
-        } catch (e: FileNotFoundException) {
-            Timber.e("file not found: ${e.message}")
-            return Result.failure(inputData)
-        } catch (e: IOException) {
-            Timber.e("io exception: ${e.message}")
-            return Result.failure(inputData)
+        return try {
+            val messageUri = store(downloadFile, subscriptionId, locationUrl, extraUri.toUri())
+            if (messageUri != null && handle(messageUri)) Result.success()
+            else Result.failure(inputData)
         } catch (e: Exception) {
             Timber.e(e, "mms receive worker exception")
-            return Result.failure(inputData)
+            Result.failure(inputData)
         } finally {
             downloadFile.delete()
+            Timber.v("finished")
+        }
+    }
+
+    /**
+     * Saves the downloaded message to the provider, and tells the carrier we have it. Returns null
+     * if there's nothing to save, or it couldn't be
+     */
+    private fun store(
+        downloadFile: File, subscriptionId: Int, locationUrl: String, notificationUri: Uri
+    ): Uri? {
+        val mmsData = downloadFile.readBytes()
+        Timber.v("response buffered length: ${mmsData.size}")
+
+        if (mmsData.isEmpty()) {
+            Timber.e("empty mms data")
+            return null
         }
 
-        Timber.v("finished")
+        // beware this must be done prior to DownloadRequest.persist
+        val notificationInd =
+            PduPersister.getPduPersister(applicationContext).load(notificationUri) as NotificationInd
 
-        return Result.success()
+        val messageUri = DownloadRequest.persist(
+            applicationContext, mmsData,
+            Overridden(MmsConfig(applicationContext), null),
+            locationUrl, subscriptionId, null
+        )
+
+        handleHttpError(
+            applicationContext,
+            inputData.getInt(INPUT_DATA_EXTRA_MMS_HTTP_STATUS, 0),
+            locationUrl
+        )
+
+        DownloadManager.finishDownload(locationUrl)
+
+        if (messageUri == null) {
+            Timber.e("mms couldn't be stored")
+            return null
+        }
+
+        // it's stored now, so this doesn't depend on whether it turns out to be blocked, or
+        // anything after this fails
+        sendAcknowledgeInd(applicationContext, subscriptionId, notificationInd)
+        sendNotifyRespInd(applicationContext, subscriptionId, notificationInd)
+
+        return messageUri
+    }
+
+    /**
+     * Copies the stored message to realm, and does what's needed with it. Returns whether it could
+     */
+    private fun handle(messageUri: Uri): Boolean {
+        val message = syncRepo.syncMessage(messageUri) ?: return false
+
+        // TODO: Ideally this is done when we're saving the MMS to ContentResolver
+        // This change can be made once we move the MMS storing code to the Data module
+        if (activeConversationManager.getActiveConversation() == message.threadId) {
+            messageRepo.markRead(listOf(message.threadId))
+        }
+
+        // TODO Don't store blocked messages in the first place. We use the smsmms library to store
+        // MMS, so we can only check once it's stored and in realm
+        return receivedMessageHandler.handle(message) != Outcome.NO_CONVERSATION
     }
 
     private fun handleHttpError(context: Context, mmsHttpStatus: Int, locationUrl: String) {
