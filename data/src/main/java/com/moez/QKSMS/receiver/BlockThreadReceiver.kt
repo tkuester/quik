@@ -18,58 +18,31 @@
  */
 package dev.octoshrimpy.quik.receiver
 
-import android.annotation.SuppressLint
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import dagger.android.AndroidInjection
-import dev.octoshrimpy.quik.blocking.BlockingClient
-import dev.octoshrimpy.quik.interactor.MarkBlocked
-import dev.octoshrimpy.quik.repository.ConversationRepository
-import dev.octoshrimpy.quik.util.Preferences
-import io.reactivex.schedulers.Schedulers
+import dev.octoshrimpy.quik.interactor.BlockConversations
 import timber.log.Timber
 import javax.inject.Inject
 
 class BlockThreadReceiver : BroadcastReceiver() {
 
-    @Inject lateinit var blockingClient: BlockingClient
-    @Inject lateinit var conversationRepo: ConversationRepository
-    @Inject lateinit var markBlocked: MarkBlocked
-    @Inject lateinit var prefs: Preferences
+    @Inject lateinit var blockConversations: BlockConversations
 
-    @SuppressLint("CheckResult")
     override fun onReceive(context: Context, intent: Intent) {
         AndroidInjection.inject(this, context)
 
         Timber.v("received")
 
-        // must be called before onReceive returns. later it gives null
-        val pendingResult = goAsync()
-
         val threadId = intent.getLongExtra("threadId", 0)
 
-        blockingClient
-            .block(
-                conversationRepo.getConversation(threadId)
-                    ?.recipients
-                    ?.map { it.address }
-                    ?: listOf()
-            )
-            .subscribeOn(Schedulers.io())
-            .andThen(
-                markBlocked.buildObservable(
-                    MarkBlocked.Params(listOf(threadId), prefs.blockingManager.get(), null)
-                )
-            )
-            .subscribe(
-                {
-                    pendingResult.finish()
-                },
-                { error ->
-                    Timber.e(error, "blocking failed")
-                    pendingResult.finish()
-                }
-            )
+        // must be called before onReceive returns. later it gives null
+        val pendingResult = goAsync()
+        blockConversations.execute(
+            BlockConversations.Params(listOf(threadId), block = true),
+            onComplete = { pendingResult.finish() },
+            onError = { pendingResult.finish() }
+        )
     }
 }

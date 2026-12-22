@@ -23,9 +23,9 @@ import android.content.Context
 import androidx.appcompat.app.AlertDialog
 import dev.octoshrimpy.quik.R
 import dev.octoshrimpy.quik.blocking.BlockingClient
+import dev.octoshrimpy.quik.interactor.BlockConversations
 import dev.octoshrimpy.quik.interactor.MarkBlocked
 import dev.octoshrimpy.quik.interactor.MarkUnblocked
-import dev.octoshrimpy.quik.repository.ConversationRepository
 import dev.octoshrimpy.quik.util.Preferences
 import kotlinx.coroutines.GlobalScope
 import kotlinx.coroutines.MainScope
@@ -35,35 +35,27 @@ import javax.inject.Inject
 
 // TODO: Once we have a custom dialog based on conductor, turn this into a controller
 class BlockingDialog @Inject constructor(
+    private val blockConversations: BlockConversations,
     private val blockingManager: BlockingClient,
     private val context: Context,
-    private val conversationRepo: ConversationRepository,
-    private val prefs: Preferences,
     private val markBlocked: MarkBlocked,
-    private val markUnblocked: MarkUnblocked
+    private val markUnblocked: MarkUnblocked,
+    private val prefs: Preferences
 ) {
 
     fun show(activity: Activity, conversationIds: List<Long>, block: Boolean) = GlobalScope.launch {
-        val addresses = conversationIds.toLongArray()
-                .let { conversationRepo.getConversations(*it) }
-                .flatMap { conversation -> conversation.recipients }
-                .map { it.address }
-                .distinct()
+        if (blockingManager.getClientCapability() == BlockingClient.Capability.BLOCK_WITHOUT_PERMISSION) {
+            // If we can block/unblock without asking, then just fire that off and exit
+            blockConversations.execute(BlockConversations.Params(conversationIds, block))
+            return@launch
+        }
 
+        val addresses = blockConversations.getNumbers(conversationIds)
         if (addresses.isEmpty()) {
             return@launch
         }
 
-        if (blockingManager.getClientCapability() == BlockingClient.Capability.BLOCK_WITHOUT_PERMISSION) {
-            // If we can block/unblock in the external manager, then just fire that off and exit
-            if (block) {
-                markBlocked.execute(MarkBlocked.Params(conversationIds, prefs.blockingManager.get(), null))
-                blockingManager.block(addresses).subscribe()
-            } else {
-                markUnblocked.execute(conversationIds)
-                blockingManager.unblock(addresses).subscribe()
-            }
-        } else if (block == allBlocked(addresses)) {
+        if (block == allBlocked(addresses)) {
             // If all of the addresses are already in their correct state in the blocking manager, just marked the
             // conversations blocked and exit
             when (block) {
@@ -109,13 +101,7 @@ class BlockingDialog @Inject constructor(
                 })
                 .setMessage(message)
                 .setPositiveButton(R.string.button_continue) { _, _ ->
-                    if (block) {
-                        markBlocked.execute(MarkBlocked.Params(conversationIds, prefs.blockingManager.get(), null))
-                        blockingManager.block(addresses).subscribe()
-                    } else {
-                        markUnblocked.execute(conversationIds)
-                        blockingManager.unblock(addresses).subscribe()
-                    }
+                    blockConversations.execute(BlockConversations.Params(conversationIds, block))
                 }
                 .setNegativeButton(R.string.button_cancel) { _, _ -> }
                 .create()

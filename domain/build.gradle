@@ -69,7 +69,8 @@ dependencies {
 
     // testing
     testImplementation "junit:junit:$junit_version"
-    testImplementation "org.mockito:mockito-core:$mockito_version"
+    // inline: Preferences is final, which core can't mock
+    testImplementation "org.mockito:mockito-inline:$mockito_inline_version"
 }
 
 repositories {
