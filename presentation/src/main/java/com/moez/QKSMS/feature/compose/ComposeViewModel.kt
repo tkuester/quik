@@ -229,12 +229,9 @@ class ComposeViewModel @Inject constructor(
 
         // update recipient count whenever conversation changes
         disposables += conversation
-            .observeOn(Schedulers.io())
+            .map { conversation -> conversation.recipients.size }
             .distinctUntilChanged()
-            .doOnNext { conversation ->
-                newState { copy (recipientCount = conversation.recipients.size) }
-            }
-            .subscribe()
+            .subscribe { recipientCount -> newState { copy(recipientCount = recipientCount) } }
 
         // When the conversation changes, mark read, and update the recipientId and the messages for the adapter
         disposables += conversation
@@ -632,10 +629,9 @@ class ComposeViewModel @Inject constructor(
         view.sendAsGroupIntent
             .withLatestFrom(state) { _, state -> !state.sendAsGroup }
             .doOnNext { newSendAsGroup -> newState { copy(sendAsGroup = newSendAsGroup) } }
+            .withLatestFrom(conversation) { newSendAsGroup, conversation -> conversation.id to newSendAsGroup }
             .observeOn(Schedulers.io())
-            .withLatestFrom(conversation) { newSendAsGroup, conversation ->
-                conversationRepo.updateSendAsGroup(conversation.id, newSendAsGroup)
-            }
+            .doOnNext { (threadId, newSendAsGroup) -> conversationRepo.updateSendAsGroup(threadId, newSendAsGroup) }
             .autoDisposable(view.scope())
             .subscribe()
 
@@ -1187,15 +1183,17 @@ class ComposeViewModel @Inject constructor(
                 }
             }
 
+        // who a message goes to, taken on the main thread: Realm objects can't be read on another
+        val sendTarget = Observables.combineLatest(conversation, selectedChips) { conversation, chips ->
+            val addresses = conversation.recipients.map { it.address }.ifEmpty { chips.map { it.address } }
+            conversation.id to addresses
+        }
+
         // Send a message when the send button is clicked, and disable editing mode if it's enabled
         view.sendIntent
+            .withLatestFrom(sendTarget) { _, target -> target }
             .observeOn(Schedulers.io())
-            .withLatestFrom(
-                view.textChangedIntent,
-                state,
-                conversation,
-                selectedChips
-            ) { _, body, state, conversation, chips ->
+            .withLatestFrom(view.textChangedIntent, state) { (conversationId, addresses), body, state ->
                 if (!permissionManager.isDefaultSms()) {
                     view.requestDefaultSms()
                     return@withLatestFrom false
@@ -1219,11 +1217,6 @@ class ComposeViewModel @Inject constructor(
                 }
 
                 val subId = state.subscription?.subscriptionId ?: -1
-                val conversationId = (conversation.id)
-                val addresses = when (conversation.recipients.isNotEmpty()) {
-                    true -> conversation.recipients.map { it.address }
-                    false -> chips.map { chip -> chip.address }
-                }
                 val sendAsGroup = ((addresses.size > 1) && state.sendAsGroup)
 
                 var scheduled = false

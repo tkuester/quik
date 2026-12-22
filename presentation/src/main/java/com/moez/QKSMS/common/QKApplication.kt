@@ -47,6 +47,7 @@ import dev.octoshrimpy.quik.util.NightModeManager
 import dev.octoshrimpy.quik.worker.HousekeepingWorker
 import io.realm.Realm
 import io.realm.RealmConfiguration
+import io.realm.rx.RealmObservableFactory
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.GlobalScope
 import kotlinx.coroutines.launch
@@ -93,6 +94,12 @@ class QKApplication : Application(), HasActivityInjector, HasBroadcastReceiverIn
         Realm.init(this)
         Realm.setDefaultConfiguration(RealmConfiguration.Builder()
                 .compactOnLaunch()
+                // Realm 10 makes Rx streams emit frozen copies by default. Each one keeps its own
+                // Realm open at that version until every live Realm is closed, which the main
+                // thread's never is, so every change to something on screen leaked one (~1MB of
+                // native memory per incoming message). Live objects can't be read on another
+                // thread, so a stream that switches threads must take what it needs first
+                .rxFactory(RealmObservableFactory(false))
                 .migration(realmMigration)
                 .schemaVersion(QkRealmMigration.SCHEMA_VERSION)
                 .build())
