@@ -288,6 +288,7 @@ class ReceiveMmsWorker(appContext: Context, workerParams: WorkerParameters)
     ) {
         // write pdu bytes to temporary file
         val fileName = "send.notify.${UUID.randomUUID()}.dat"
+        val file = File(context.cacheDir, fileName)
 
         val contentUri = Uri.Builder()
             .authority("${context.packageName}.MmsFileProvider")
@@ -296,7 +297,7 @@ class ReceiveMmsWorker(appContext: Context, workerParams: WorkerParameters)
             .build()
 
         try {
-            FileOutputStream(File(context.cacheDir, fileName)).use { outputStream ->
+            FileOutputStream(file).use { outputStream ->
                 outputStream.write(pduBytes)
             }
             Timber.v("notify send file $fileName")
@@ -316,7 +317,7 @@ class ReceiveMmsWorker(appContext: Context, workerParams: WorkerParameters)
                 context, 0,
                 Intent(context, MessageSentReceiver::class.java)
                     .setData(contentUri) // this is only used to make pending intent unique
-                    .putExtra(MmsSentReceiver.EXTRA_FILE_PATH, fileName)
+                    .putExtra(MmsSentReceiver.EXTRA_FILE_PATH, file.path)
                     .putExtra(MessageSentReceiver.EXTRA_IS_NOTIFY, 1),
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
