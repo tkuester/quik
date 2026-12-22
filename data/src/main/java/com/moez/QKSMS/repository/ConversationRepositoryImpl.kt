@@ -112,19 +112,21 @@ class ConversationRepositoryImpl @Inject constructor(
                 .isNotEmpty("recipients")
                 .findAll()
                 .let(realm::copyFromRealm)
-                .sortedWith(compareByDescending<Conversation> {
-                        conversation -> conversation.pinned
-                }
-                    .thenByDescending { conversation ->
-                        realm.where(Message::class.java)
+                .let { conversations ->
+                    // count once per conversation, not once per comparison while sorting
+                    val since = System.currentTimeMillis() - TimeUnit.DAYS.toMillis(7)
+                    val recentMessages = conversations.associate { conversation ->
+                        conversation.id to realm.where(Message::class.java)
                             .equalTo("threadId", conversation.id)
-                            .greaterThan(
-                                "date",
-                                System.currentTimeMillis() - TimeUnit.DAYS.toMillis(7)
-                            )
+                            .greaterThan("date", since)
                             .count()
                     }
-                )
+
+                    conversations.sortedWith(
+                        compareByDescending<Conversation> { conversation -> conversation.pinned }
+                            .thenByDescending { conversation -> recentMessages[conversation.id] ?: 0L }
+                    )
+                }
         }
 
     override fun setConversationName(id: Long, name: String) =

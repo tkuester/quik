@@ -57,11 +57,20 @@ class ShortcutManagerImpl @Inject constructor(
             context.getSystemService(Context.SHORTCUT_SERVICE) as ShortcutManager
         if (shortcutManager.isRateLimitingActive) return
 
-        val shortcuts: List<ShortcutInfoCompat> = conversationRepo.getTopConversations()
+        val topConversations = conversationRepo.getTopConversations()
             .take(
                 shortcutManager.maxShortcutCountPerActivity -
                         shortcutManager.manifestShortcuts.size
             )
+
+        // this runs for every incoming message. rebuilding every shortcut's icon and replacing them
+        // all took ~100ms, usually for the same conversations. the conversation a message came in
+        // is updated by getOrCreateShortcut
+        val topIds = topConversations.map { conversation -> conversation.id.toString() }.toSet()
+        val currentIds = shortcutManager.dynamicShortcuts.map { shortcut -> shortcut.id }.toSet()
+        if (topIds == currentIds) return
+
+        val shortcuts: List<ShortcutInfoCompat> = topConversations
             .map { conversation -> createShortcutForConversation(conversation) }
 
         ShortcutManagerCompat.setDynamicShortcuts(context, shortcuts)
