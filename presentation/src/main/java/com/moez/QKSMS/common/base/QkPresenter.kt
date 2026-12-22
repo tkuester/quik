@@ -33,7 +33,9 @@ abstract class QkPresenter<View : QkViewContract<State>, State>(initialState: St
     protected val disposables = CompositeDisposable()
     protected val state: Subject<State> = BehaviorSubject.createDefault(initialState)
 
-    private val stateReducer: Subject<State.() -> State> = PublishSubject.create()
+    // serialized: newState is called from the main thread and from background threads, and two
+    // threads calling onNext on a plain PublishSubject at once can lose or garble an update
+    private val stateReducer: Subject<State.() -> State> = PublishSubject.create<State.() -> State>().toSerialized()
 
     init {
         // If we accidentally push a realm object into the state on the wrong thread, switching
