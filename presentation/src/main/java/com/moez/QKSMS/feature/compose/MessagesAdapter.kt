@@ -333,20 +333,24 @@ class MessagesAdapter @Inject constructor(
 
         // Bind the timestamp
         val subscription = subs.find { it.subscriptionId == message.subId }
+        val previousSubscription = subs.find { it.subscriptionId == previous?.subId }
+
+        // a message sent with the default SIM is stored with subId -1, which matches no SIM, so
+        // only a change between two known SIMs counts. Otherwise every reply looked like a change
+        val simChanged = subscription != null && previousSubscription != null &&
+                subscription.subscriptionId != previousSubscription.subscriptionId
 
         timestamp.apply {
             text = dateFormatter.getMessageTimestamp(message.date)
             setVisible(
                     ((message.date - (previous?.date ?: 0))
-                        .millisecondsToMinutes() >= BubbleUtils.TIMESTAMP_THRESHOLD) ||
-                            (message.subId != previous?.subId) &&
-                            (subscription != null)
+                        .millisecondsToMinutes() >= BubbleUtils.TIMESTAMP_THRESHOLD) || simChanged
             )
         }
 
         simIndex.text = subscription?.simSlotIndex?.plus(1)?.toString()
 
-        ((message.subId != previous?.subId) && (subscription != null) && (subs.size > 1)).also {
+        simChanged.also {
             sim.setVisible(it)
             simIndex.setVisible(it)
         }
