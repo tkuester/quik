@@ -19,6 +19,7 @@
 package dev.octoshrimpy.quik.repository
 
 import android.content.ContentResolver
+import android.content.Context
 import android.content.ContentUris
 import android.net.Uri
 import android.os.Handler
@@ -55,12 +56,14 @@ import io.realm.Realm
 import io.realm.RealmList
 import io.realm.Sort
 import timber.log.Timber
+import java.security.MessageDigest
 import javax.inject.Inject
 import javax.inject.Provider
 import javax.inject.Singleton
 
 @Singleton
 class SyncRepositoryImpl @Inject constructor(
+    private val context: Context,
     private val contentResolver: ContentResolver,
     private val conversationRepo: ConversationRepository,
     private val cursorToConversation: CursorToConversation,
@@ -76,6 +79,10 @@ class SyncRepositoryImpl @Inject constructor(
     private val rxPrefs: RxSharedPreferences,
     private val reactions: EmojiReactionRepository,
 ) : SyncRepository {
+
+    companion object {
+        private const val PREF_CONTACTS_FINGERPRINT = "contactsSyncFingerprint"
+    }
 
     override val syncProgress: Subject<SyncRepository.SyncProgress> =
             BehaviorSubject.createDefault(SyncRepository.SyncProgress.Idle)
@@ -352,30 +359,87 @@ class SyncRepositoryImpl @Inject constructor(
     }
 
     override fun syncContacts() {
-        // Load all the contacts
-        var contacts = getContacts()
+        // reading the provider is quick. matching every recipient against every contact isn't
+        val contacts = getContacts()
+        val groups = cursorToContactGroup.getContactGroupsCursor()
+            ?.map(cursorToContactGroup::map)
+            .orEmpty()
+        val groupMembers = cursorToContactGroupMember.getGroupMembersCursor()
+            ?.map(cursorToContactGroupMember::map)
+            .orEmpty()
 
-        Realm.getDefaultInstance()?.use { realm ->
-            val recipients = realm.where(Recipient::class.java).findAll()
+        // this runs every time the main screen opens and whenever anything under the contacts
+        // provider changes (eg. a Google contacts sync), usually with nothing new
+        val fingerprint = contactsFingerprint(contacts, groups, groupMembers)
+        val lastFingerprint = rxPrefs.getString(PREF_CONTACTS_FINGERPRINT, "")
+        val unchanged = fingerprint == lastFingerprint.get() &&
+            Realm.getDefaultInstance().use { realm -> realm.where(Contact::class.java).count() } ==
+                contacts.size.toLong()
+        if (unchanged) {
+            Timber.v("contacts unchanged since the last sync")
+            return
+        }
+
+        Realm.getDefaultInstance().use { realm ->
+            realm.refresh()
+
+            // match outside the write transaction, which would otherwise block every other write
+            // (eg. saving an incoming message) for as long as matching takes
+            val contactKeyByRecipientId = realm.where(Recipient::class.java).findAll()
+                .associate { recipient -> recipient.id to matchContact(recipient.address, contacts)?.lookupKey }
 
             realm.executeTransaction {
                 realm.delete(Contact::class.java)
                 realm.delete(ContactGroup::class.java)
 
-                contacts = realm.copyToRealmOrUpdate(contacts)
-                realm.insertOrUpdate(getContactGroups(contacts))
+                val managedContacts = realm.copyToRealmOrUpdate(contacts)
+                val contactsByKey = managedContacts.associateBy { contact -> contact.lookupKey }
+                realm.insertOrUpdate(getContactGroups(contactsByKey, groups, groupMembers))
 
-                // Update all the recipients with the new contacts
-                recipients.forEach { recipient ->
-                    recipient.contact = phoneNumberUtils.bestMatch(recipient.address, contacts) { contact ->
-                        contact.numbers.map { it.address }
+                realm.where(Recipient::class.java).findAll().forEach { recipient ->
+                    recipient.contact = when {
+                        contactKeyByRecipientId.containsKey(recipient.id) ->
+                            contactKeyByRecipientId[recipient.id]?.let(contactsByKey::get)
+
+                        // added since the matching above
+                        else -> matchContact(recipient.address, managedContacts)
                     }
                 }
-
-                realm.insertOrUpdate(recipients)
             }
-
         }
+
+        lastFingerprint.set(fingerprint)
+    }
+
+    private fun matchContact(address: String, contacts: List<Contact>): Contact? =
+        phoneNumberUtils.bestMatch(address, contacts) { contact -> contact.numbers.map { it.address } }
+
+    /**
+     * Changes when anything that [syncContacts] would write changes, and when the app is updated,
+     * so a new version that matches numbers differently syncs once
+     */
+    private fun contactsFingerprint(
+        contacts: List<Contact>,
+        groups: List<ContactGroup>,
+        groupMembers: List<CursorToContactGroupMember.GroupMember>
+    ): String {
+        val text = StringBuilder()
+        text.append(tryOrNull { context.packageManager.getPackageInfo(context.packageName, 0).lastUpdateTime })
+        contacts.forEach { contact ->
+            text.append('\n').append(contact.lookupKey).append('|').append(contact.name)
+                .append('|').append(contact.photoUri).append('|').append(contact.starred)
+            contact.numbers.forEach { number ->
+                text.append('|').append(number.id).append(',').append(number.address)
+                    .append(',').append(number.type).append(',').append(number.accountType)
+                    .append(',').append(number.isDefault)
+            }
+        }
+        groups.forEach { group -> text.append("\ng").append(group.id).append('|').append(group.title) }
+        groupMembers.forEach { member -> text.append("\nm").append(member.groupId).append('|').append(member.lookupKey) }
+
+        return MessageDigest.getInstance("SHA-256")
+            .digest(text.toString().toByteArray())
+            .joinToString("") { byte -> "%02x".format(byte) }
     }
 
     private fun getContacts(): List<Contact> {
@@ -415,19 +479,17 @@ class SyncRepositoryImpl @Inject constructor(
                 } ?: listOf()
     }
 
-    private fun getContactGroups(contacts: List<Contact>): List<ContactGroup> {
-        val groupMembers = cursorToContactGroupMember.getGroupMembersCursor()
-                ?.map(cursorToContactGroupMember::map)
-                .orEmpty()
-
-        val groups = cursorToContactGroup.getContactGroupsCursor()
-                ?.map(cursorToContactGroup::map)
-                .orEmpty()
+    private fun getContactGroups(
+        contactsByKey: Map<String, Contact>,
+        groups: List<ContactGroup>,
+        groupMembers: List<CursorToContactGroupMember.GroupMember>
+    ): List<ContactGroup> {
+        val membersByGroup = groupMembers.groupBy { member -> member.groupId }
 
         groups.forEach { group ->
-            group.contacts.addAll(groupMembers
-                    .filter { member -> member.groupId == group.id }
-                    .mapNotNull { member -> contacts.find { contact -> contact.lookupKey == member.lookupKey } })
+            group.contacts.clear()
+            group.contacts.addAll(membersByGroup[group.id].orEmpty()
+                    .mapNotNull { member -> contactsByKey[member.lookupKey] })
         }
 
         return groups
